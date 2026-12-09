@@ -77,6 +77,30 @@ export const DeptType = {
   OTHER: 99
 };
 
+/**
+ * 仓库属性---所有仓库都有该属性,默认为自己
+ */
+export const InventoryType = {
+  SELF: 0, //自己
+  DAIGUAN: 1 //代管
+};
+export const list_inventory_types = [
+  {
+    label: "自己",
+    value: InventoryType.SELF
+  },
+  {
+    label: "代管",
+    value: InventoryType.DAIGUAN
+  }
+];
+export const getInventoryTypeText = (type: number | null | undefined) => {
+  if (type == InventoryType.DAIGUAN) {
+    return "代管";
+  }
+  return "自己";
+};
+
 export const goodsSource = {
   DIRECT: 1,
   FORWARD: 2

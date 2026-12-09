@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.lans.scm.bean.*;
 import com.lans.scm.common.DeptType;
 import com.lans.scm.common.GoodsUnitType;
+import com.lans.scm.common.InventoryType;
 import com.lans.scm.common.RoleTags;
 import com.lans.scm.service.*;
 import com.lans.scm.util.LansTools;
@@ -120,6 +121,10 @@ public class InventoryController {
     public Result saveOrUpdate_md(@RequestBody Inventory inventory) {
         int enterPriseId = LansTools.getEnterPriseId();
         inventory.setEnterpriseId(enterPriseId);
+        //门店下的仓库没有属性时,默认为自己
+        if (inventory.getType() == null) {
+            inventory.setType(InventoryType.SELF);
+        }
         boolean b = inventoryService.saveOrUpdate(inventory);
 //        addUser(inventory, enterPriseId);
         return Result.success();
@@ -135,6 +140,10 @@ public class InventoryController {
         Dept dept_pszx = deptService.getByType(DeptType.PSZX, enterPriseId).get(0);
         inventory.setEnterpriseId(enterPriseId);
         inventory.setDeptId(dept_pszx.getId());
+        //仓库没有属性时,默认为自己
+        if (inventory.getType() == null) {
+            inventory.setType(InventoryType.SELF);
+        }
         boolean b = inventoryService.saveOrUpdate(inventory);
 //        addUser(inventory, enterPriseId);
 
@@ -156,6 +165,10 @@ public class InventoryController {
         Dept dept_jgzx = deptService.getByType(DeptType.ProcessingCenter, enterPriseId).get(0);
         inventory.setEnterpriseId(enterPriseId);
         inventory.setDeptId(dept_jgzx.getId());
+        //仓库没有属性时,默认为自己
+        if (inventory.getType() == null) {
+            inventory.setType(InventoryType.SELF);
+        }
         boolean b = inventoryService.saveOrUpdate(inventory);
 //        addUser(inventory, enterPriseId);
         //增加默认引擎

@@ -68,6 +68,13 @@ public class Inventory implements Serializable {
     private int enterpriseId;
 
     /**
+     * 仓库属性(0自己,1代管)---所有仓库都有该属性,默认为自己
+     * xxxxyyyyy
+     */
+    @TableField(value="type")
+    private Integer type;
+
+    /**
      * 所属门店
      */
     @TableField(exist = false)

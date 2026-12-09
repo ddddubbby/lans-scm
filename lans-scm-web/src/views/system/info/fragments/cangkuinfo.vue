@@ -1,13 +1,47 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from "vue";
+import { onMounted, reactive, ref, watch, computed } from "vue";
 import { http_get, http_get_array, http_post } from "@/api/system";
 import { message } from "@/utils/message";
 import { FormRules } from "element-plus";
-import { DeptType } from "@/utils/Common";
+import { DeptType, InventoryType, getInventoryTypeText, list_inventory_types } from "@/utils/Common";
 const props = defineProps(["deptId", "inventoryId", "type"]);
 const list_data = ref([]);
 const loading = ref(false);
-const columns: TableColumnList = [
+// const isMdCk = props.deptId == -9997;
+const isMdCk = computed(() => props.deptId == -9997);
+
+//所有仓库都有属性(自己/代管)
+// const columns: TableColumnList = [
+//   {
+//     label: "序号",
+//     type: "index",
+//     align: "left"
+//   },
+//   {
+//     label: "名称",
+//     prop: "inventoryName",
+//     minWidth: 120
+//   },
+//   {
+//     label: "属性",
+//     prop: "type",
+//     width: 100,
+//     hide: !isMdCk.value,
+//     formatter: row => getInventoryTypeText(row.type)
+//   },
+//   {
+//     label: "联系人",
+//     prop: "linkman",
+//     minWidth: 120
+//   },
+//   {
+//     label: "电话",
+//     prop: "mobile",
+//     minWidth: 120
+//   }
+// ];
+
+const columns = computed<TableColumnList>(() => [
   {
     label: "序号",
     type: "index",
@@ -19,6 +53,13 @@ const columns: TableColumnList = [
     minWidth: 120
   },
   {
+    label: "属性",
+    prop: "type",
+    width: 100,
+    hide: !isMdCk.value, // 注意这里要 .value
+    formatter: row => getInventoryTypeText(row.type)
+  },
+  {
     label: "联系人",
     prop: "linkman",
     minWidth: 120
@@ -28,7 +69,7 @@ const columns: TableColumnList = [
     prop: "mobile",
     minWidth: 120
   }
-];
+]);
 onMounted(() => {
   onSearch();
 });
@@ -41,6 +82,8 @@ if (props.type == DeptType.PSZX) {
 } else if (props.type == DeptType.ProcessingCenter) {
   title = "加工中心";
   url = "/inventory/saveOrUpdate_jgzx";
+} else {
+  title = "仓库";
 }
 
 const onSearch = async () => {
@@ -65,6 +108,10 @@ const onEdit = () => {
   if (!editFormData.value.id) {
     message("请选择一条数据", { type: "warning" });
   } else {
+    //没有属性时默认为自己
+    if (editFormData.value.type == null) {
+      editFormData.value.type = InventoryType.SELF;
+    }
     dialogVisible.value = true;
   }
 };
@@ -148,6 +195,13 @@ const dialog_submit = () => {
       <el-form ref="ref_editForm" :model="editFormData" :rules="editFormRules" label-width="82px">
         <el-form-item label="名称" prop="inventoryName">
           <el-input v-model="editFormData.inventoryName" clearable placeholder="请输入名称" />
+        </el-form-item>
+        <el-form-item v-if="isMdCk" label="属性">
+          <el-radio-group v-model="editFormData.type">
+            <el-radio v-for="item in list_inventory_types" :key="item.value" :value="item.value">
+              {{ item.label }}
+            </el-radio>
+          </el-radio-group>
         </el-form-item>
         <el-form-item label="联系人">
           <el-input v-model="editFormData.linkman" clearable placeholder="请输入联系人" />

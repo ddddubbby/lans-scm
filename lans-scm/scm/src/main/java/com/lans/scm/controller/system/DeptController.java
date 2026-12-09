@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.lans.scm.bean.*;
 import com.lans.scm.common.DeptType;
+import com.lans.scm.common.InventoryType;
 import com.lans.scm.service.*;
 import com.lans.scm.util.LansTools;
 import com.lans.scm.util.Result;
@@ -127,6 +128,8 @@ public class DeptController {
             inventory.setInventoryName(ckName);
             inventory.setDeptId(dept.getId());
             inventory.setEnterpriseId(enterPriseId);
+            //门店下的仓库默认为自己
+            inventory.setType(InventoryType.SELF);
             inventoryService.save(inventory);
 
 

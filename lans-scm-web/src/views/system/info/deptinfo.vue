@@ -39,7 +39,7 @@ const changeFlag = type2 => {
 };
 const pageDept = dept => {
   if (dept) {
-    // console.log(dept)
+    // console.log(dept);
     pageDeptInfo.value = dept;
     if (dept.type == DeptType.QY) {
       type.value = DeptType.QY;
@@ -129,12 +129,6 @@ const pageDept = dept => {
             @click="changeFlag(DeptType.CK)">
             仓库
           </span>
-          <!--          <span-->
-          <!--            v-if="type == DeptType.OTHER || DeptType.CK"-->
-          <!--            :class="[currIndexFlag === DeptType.OTHER ? 'btflag' : 'btflag2']"-->
-          <!--            @click="changeFlag(DeptType.OTHER)">-->
-          <!--            质检部-->
-          <!--          </span>-->
         </div>
         <component :is="currComponent" :deptId="pageDeptInfo.id" :inventoryId="pageDeptInfo.inventoryId" :type="type" />
       </div>
