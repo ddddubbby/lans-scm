@@ -4,6 +4,7 @@ import { getConfig } from "@/config";
 import LinkItem from "./linkItem.vue";
 import { menuType } from "../../types";
 import extraIcon from "./extraIcon.vue";
+import ServiceTodoBadge from "@/views/servicedesk/components/TodoBadge.vue";
 import { ReText } from "@/components/ReText";
 import { useNav } from "@/layout/hooks/useNav";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -159,6 +160,7 @@ const menuitemclick = e => {
             {{ onlyOneChild.meta.title }}
           </ReText>
           <extraIcon :extraIcon="onlyOneChild.meta.extraIcon" />
+          <ServiceTodoBadge v-if="onlyOneChild.name === 'ServiceOrder'" />
         </div>
       </template>
     </el-menu-item>

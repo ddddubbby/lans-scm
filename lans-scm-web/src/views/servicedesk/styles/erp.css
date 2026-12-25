@@ -1,0 +1,44 @@
+/* 嵌进 ERP(PureAdmin + reset.scss + 无 preflight 的 Tailwind)需要的补充。只作用于服务管理。 */
+.sd-root{min-height:calc(100dvh - 48px);background:var(--bg);overflow-x:clip}
+.sd-root.main-content{margin:0}
+/* PureAdmin 给每个页面包了 overflow:hidden 的滚动视图,会让吸顶页头失效 */
+.app-main .el-scrollbar__view:has(.sd-root){overflow:clip!important}
+@media screen and (min-width:1200px){
+  .app-main .el-scrollbar__wrap:has(.sd-root.sd-detail){scroll-padding-top:64px}
+}
+@media (max-width:767px){
+  .app-main .el-scrollbar__wrap:has(.sd-root.sd-detail){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+}
+
+/* reset.scss 的全局元素样式 */
+.sd-scope label{margin:0;font-weight:var(--fw)}
+.sd-scope button{cursor:pointer}
+.sd-scope button[aria-disabled="true"]{cursor:not-allowed}
+.sd-scope img{max-width:100%}
+.sd-scope svg{vertical-align:middle}
+
+/* Tailwind 扫到类名 outline 会生成全局 .outline{outline-style:solid} */
+.sd-scope .btn.outline:not(:focus-visible){outline:none}
+
+/* 页签用按钮实现,去掉浏览器默认底色 */
+.sd-scope button.tab{padding:0;background:none;font-family:inherit;cursor:pointer}
+
+.sd-scope .field>label,.sd-scope .field>legend,.sd-scope .label-row>label{font-weight:var(--fw-m)}
+.sd-scope .sd-page-error{min-height:320px}
+.sd-scope .list-more{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;color:var(--ink-3);font-size:var(--fs-12)}
+.sd-scope .pager{display:flex;align-items:center;gap:var(--s3);margin-left:auto}
+.sd-scope .is-busy{opacity:.6;transition:opacity var(--d-panel)}
+.sd-scope table.orders th,.sd-scope table.orders td{border-left:0;border-right:0;border-top:0}
+.sd-scope .rec-images{margin-top:var(--s2)}
+.sd-scope .thumb.loading{cursor:default}
+
+/* 设置页行内编辑占整行 */
+.sd-scope .srow .s-edit{grid-column:1/-1}
+.sd-scope .trow.editing{grid-template-columns:minmax(0,1fr)}
+.sd-scope .trow.editing .s-ops{display:none}
+
+/* 月份选择用原生 month 输入框 */
+.sd-scope .page-head input.month{width:184px;height:var(--ctl-h);padding:0 var(--s3);border:1px solid var(--line-strong);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font-size:var(--fs-13)}
+@media (max-width:767px){
+  .sd-scope .page-head input.month{margin-left:auto;font-size:16px}
+}
