@@ -112,7 +112,8 @@ public final class ServiceMonthlyReportCalculator {
             long minutes = Duration.between(start.getOccurTime(), end).toMinutes();
             totalMinutes += minutes;
             details.add(new MonthlyReport.RepairDetail(order.getId(), order.getCode(), order.getCustomerName(),
-                    order.getSerialCode(), order.getGoodsName(), key.round(), start.getOccurTime(), end, hours(minutes, 1)));
+                    order.getSerialCode(), order.getGoodsName(), order.getAssigneeName(), key.round(),
+                    start.getOccurTime(), end, hours(minutes, 1)));
         }
         details.sort(Comparator.comparing(MonthlyReport.RepairDetail::orderId)
                 .thenComparing(MonthlyReport.RepairDetail::round));

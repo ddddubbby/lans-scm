@@ -66,6 +66,7 @@ class ServiceDeskReportTest {
     @Test
     void crossMonthRepairCountsInTheMonthItWasRepaired() {
         ServiceOrder order = order(1, ServiceOrderStatus.PROCESSING);
+        order.setAssigneeName("陈芳");
         List<ServiceRecord> records = List.of(
                 node(1, 1, RECEIVED, "2026-12-28T10:00"),
                 node(1, 1, REPAIRED, "2027-01-03T16:00"));
@@ -73,6 +74,7 @@ class ServiceDeskReportTest {
         assertEquals(1, january.getRepairRoundCount());
         assertEquals(new BigDecimal("150.0"), january.getAvgRepairHours());
         assertEquals("FW00000001", january.getRepairDetails().get(0).orderCode());
+        assertEquals("陈芳", january.getRepairDetails().get(0).assigneeName());
         assertEquals(List.of(1L), january.getDrillOrderIds().get("repairTime"));
         assertEquals(0, january.getTotalCount(), "总起数按创建月份,和维修时间分开算");
 

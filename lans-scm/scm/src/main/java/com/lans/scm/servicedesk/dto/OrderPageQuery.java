@@ -19,6 +19,8 @@ public class OrderPageQuery {
     private Integer customerId;
     private String serialCode;
     private String code;
+    /**按逗号分隔的工单 id 精确过滤(报表下钻),最多 200 个*/
+    private String ids;
     @DateTimeFormat(pattern = "yyyy-MM-dd")
     private LocalDate startDate;
     @DateTimeFormat(pattern = "yyyy-MM-dd")

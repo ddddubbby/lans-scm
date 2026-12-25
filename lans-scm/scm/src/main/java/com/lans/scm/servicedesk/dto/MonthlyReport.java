@@ -34,7 +34,7 @@ public class MonthlyReport {
     private Map<String, List<Long>> drillOrderIds;
 
     public record RepairDetail(Long orderId, String orderCode, String customerName, String serialCode,
-                               String goodsName, int round,
+                               String goodsName, String assigneeName, int round,
                                @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime receivedTime,
                                @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime repairedTime,
                                BigDecimal hours) {

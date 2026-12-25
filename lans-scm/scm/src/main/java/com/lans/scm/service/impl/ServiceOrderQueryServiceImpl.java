@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
 
@@ -23,6 +24,7 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int OPTION_LIMIT = 50;
+    private static final int MAX_FILTER_IDS = 200;
 
     @Autowired
     ServicePermissionGuard guard;
@@ -50,13 +52,20 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
                 .eq(ServiceOrder::getEnterpriseId, actor.enterpriseId())
                 .eq(query.getStatus() != null, ServiceOrder::getStatus, query.getStatus())
                 .eq(query.getServiceType() != null, ServiceOrder::getServiceType, query.getServiceType())
-                .like(StrUtil.isNotBlank(query.getCustomer()), ServiceOrder::getCustomerName,
-                        StrUtil.trim(query.getCustomer()))
                 .eq(query.getCustomerId() != null, ServiceOrder::getCustomerId, query.getCustomerId())
                 .ge(query.getStartDate() != null, ServiceOrder::getCreateTime,
                         query.getStartDate() == null ? null : query.getStartDate().atStartOfDay())
                 .lt(query.getEndDate() != null, ServiceOrder::getCreateTime,
                         query.getEndDate() == null ? null : query.getEndDate().plusDays(1).atStartOfDay());
+        if (StrUtil.isNotBlank(query.getCustomer())) {
+            String keyword = StrUtil.trim(query.getCustomer());
+            where.and(w -> w.like(ServiceOrder::getCustomerName, keyword)
+                    .or().like(ServiceOrder::getLinkman, keyword)
+                    .or().like(ServiceOrder::getLinkphone, keyword));
+        }
+        if (StrUtil.isNotBlank(query.getIds())) {
+            where.in(ServiceOrder::getId, parseIds(query.getIds()));
+        }
         String serialCode = ServiceSerialNormalizer.normalize(query.getSerialCode());
         where.eq(!serialCode.isEmpty(), ServiceOrder::getSerialCode, serialCode);
         if (StrUtil.isNotBlank(query.getCode())) {
@@ -70,6 +79,33 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
         int size = query.getPageSize() == null || query.getPageSize() < 1
                 ? DEFAULT_PAGE_SIZE : Math.min(MAX_PAGE_SIZE, query.getPageSize());
         return orderMapper.selectPage(new Page<>(current, size), wrapper);
+    }
+
+    private static List<Long> parseIds(String ids) {
+        String[] parts = ids.split(",", -1);
+        if (parts.length > MAX_FILTER_IDS) {
+            throw new ServiceDomainException("请求参数格式不正确");
+        }
+        List<Long> result = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            String token = part.trim();
+            if (token.isEmpty() || !token.matches("[0-9]+")) {
+                throw new ServiceDomainException("请求参数格式不正确");
+            }
+            long id;
+            try {
+                id = Long.parseLong(token);
+            } catch (NumberFormatException e) {
+                throw new ServiceDomainException("请求参数格式不正确");
+            }
+            if (id <= 0) {
+                throw new ServiceDomainException("请求参数格式不正确");
+            }
+            if (!result.contains(id)) {
+                result.add(id);
+            }
+        }
+        return result;
     }
 
     @Override
@@ -168,18 +204,9 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
     @Override
     public List<UserOption> assignees(String keyword) {
         ServiceActor actor = guard.require(ServiceMenu.ORDER);
-        LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<User>()
-                .select(User::getId, User::getNickname, User::getUsername)
-                .eq(User::getEnterpriseId, actor.enterpriseId())
-                .eq(User::getDeleteStatus, 0)
-                .eq(User::isEnabled, true)
-                .orderByAsc(User::getId)
-                .last("LIMIT " + OPTION_LIMIT);
-        if (StrUtil.isNotBlank(keyword)) {
-            String text = keyword.strip();
-            wrapper.and(w -> w.like(User::getNickname, text).or().like(User::getUsername, text));
-        }
-        return userMapper.selectList(wrapper).stream()
+        String text = StrUtil.isBlank(keyword) ? null : keyword.strip();
+        return userMapper.selectAssignableUsers(actor.enterpriseId(), ServiceMenu.ORDER.menuName, text, OPTION_LIMIT)
+                .stream()
                 .map(u -> new UserOption(u.getId(), u.getNickname(), u.getUsername()))
                 .toList();
     }

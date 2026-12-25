@@ -102,9 +102,16 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
     public long assign(AssignRequest request) {
         ServiceActor actor = guard.require(ServiceMenu.ORDER);
         var transition = transitions.begin(ServiceAction.ASSIGN, request, actor, null);
+        if (Objects.equals(transition.before().getAssigneeId(), request.assigneeId())) {
+            throw new ServiceDomainException("该工单当前已由该员工负责");
+        }
         User user = request.assigneeId() == null ? null : userMapper.selectById(request.assigneeId());
-        if (user == null || user.getEnterpriseId() != actor.enterpriseId() || !user.isEnabled()) {
+        if (user == null || user.getEnterpriseId() != actor.enterpriseId()
+                || user.getDeleteStatus() != 0 || !user.isEnabled()) {
             throw new ServiceDomainException("请选择本企业在职的责任人");
+        }
+        if (!guard.userHasMenu(user.getId(), actor.enterpriseId(), ServiceMenu.ORDER)) {
+            throw new ServiceDomainException("接手人没有服务工单权限");
         }
         ServiceOrder after = transition.after();
         after.setAssigneeId(user.getId());
@@ -140,6 +147,12 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
                         .eq(ServiceDict::isEnabled, true));
         if (measure == null) {
             throw new ServiceDomainException("请选择启用中的处理对策");
+        }
+        if (Objects.equals(transition.before().getMeasureId(), request.measureId())) {
+            if (measure.isNeedShip() || measure.isNeedReturn()) {
+                throw new ServiceDomainException("当前已是该对策，如需再次办理请使用「再来一轮」");
+            }
+            throw new ServiceDomainException("当前已是该处理对策");
         }
         ServiceOrder after = transition.after();
         after.setMeasureId(measure.getId());
@@ -383,7 +396,10 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
      * 客户、联系人、机器号、服务类型、问题
      */
     private void applyInfo(ServiceOrder order, OrderForm form, ServiceActor actor) {
-        if (form.customerId() != null && form.customerId() > 0) {
+        if (form.customerId() != null) {
+            if (form.customerId() <= 0) {
+                throw new ServiceDomainException("客户不存在");
+            }
             Customer customer = customerMapper.selectOne(new LambdaQueryWrapper<Customer>()
                     .select(Customer::getId, Customer::getName)
                     .eq(Customer::getId, form.customerId())

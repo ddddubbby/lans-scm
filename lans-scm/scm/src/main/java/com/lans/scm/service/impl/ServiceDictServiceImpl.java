@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -27,25 +29,37 @@ public class ServiceDictServiceImpl implements ServiceDictService {
     @Autowired
     ServiceDictMapper dictMapper;
     @Autowired
-    TransactionTemplate transactionTemplate;
+    PlatformTransactionManager transactionManager;
 
     @Override
     public List<ServiceDict> list(ServiceDictType type) {
         ServiceActor actor = guard.require(ServiceMenu.ORDER, ServiceMenu.SETTING, ServiceMenu.REPORT);
-        seedDefaults(actor.enterpriseId());
+        ensureSeeded(actor.enterpriseId());
         return dictMapper.selectList(enterpriseDict(actor.enterpriseId())
                 .eq(type != null, ServiceDict::getType, type)
                 .orderByAsc(ServiceDict::getParentId, ServiceDict::getSort, ServiceDict::getId));
     }
 
-    private void seedDefaults(int enterpriseId) {
+    /**
+     * 首次访问时初始化默认字典。用企业行的排他锁按企业串行化:
+     * 并发请求排队等赢家提交后再查一次数量, 不会撞唯一键回滚后读到空表, 也不会跨企业互相阻塞。
+     */
+    private void ensureSeeded(int enterpriseId) {
         if (dictMapper.selectCount(enterpriseDict(enterpriseId)) > 0) {
             return;
         }
+        TransactionTemplate seeding = new TransactionTemplate(transactionManager);
+        seeding.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         try {
-            transactionTemplate.executeWithoutResult(status -> insertDefaults(enterpriseId));
+            seeding.executeWithoutResult(status -> {
+                dictMapper.lockEnterprise(enterpriseId);
+                if (dictMapper.selectCount(enterpriseDict(enterpriseId)) > 0) {
+                    return;
+                }
+                insertDefaults(enterpriseId);
+            });
         } catch (DuplicateKeyException | PessimisticLockingFailureException e) {
-            // 唯一键挡住了并发请求的重复写入
+            // 兜底:企业行不存在等极端情况下仍有唯一键挡住重复写入
             log.info("企业 {} 的默认服务字典已由其他请求写入", enterpriseId);
         }
     }
