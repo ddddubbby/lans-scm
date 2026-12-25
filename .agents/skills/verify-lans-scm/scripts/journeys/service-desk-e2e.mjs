@@ -214,6 +214,18 @@ export async function run({ state, helpers, browser }) {
     expect((await textOf(chen, "order-code")) === orders.a.code, "refresh lost order");
   });
 
+  await step("readonly-colleague", async () => {
+    await chen.goto(orders.c.url);
+    await waitText(chen, "order-code", orders.c.code);
+    const note = t(chen, "readonly-note");
+    await note.waitFor();
+    expect((await note.innerText()).includes("只能查看"), "colleague should see view-only explanation");
+    expect((await t(chen, "note-text").count()) === 0, "readonly colleague must not see note composer");
+    await chen.goto(orders.a.url);
+    await waitText(chen, "order-code", orders.a.code);
+    await t(chen, "note-text").waitFor();
+  });
+
   await step("measure-ship", async () => {
     await headAction(chen, "act-measure");
     await t(chen, "measure-select").locator("option", { hasText: "配件邮寄" }).waitFor({ state: "attached" });
@@ -245,6 +257,30 @@ export async function run({ state, helpers, browser }) {
       steps.push({ step: `node-${node}`, ok: true });
     }
     await shot(chen, "14-return-done");
+  });
+
+  await step("return-round-2-void", async () => {
+    const pageErrorsBefore = consoleErrors.filter(e => e.includes("pageerror")).length;
+    await t(chen, "act-newround").click();
+    await chen.locator("dialog[open]").getByText("开始第 2 轮返厂？").waitFor();
+    await t(chen, "confirm-ok").click();
+    await toast(chen, "已开始第 2 轮返厂");
+    await t(chen, "act-void").click();
+    await t(chen, "void-reason").fill("客户要求先寄回检查");
+    await t(chen, "void-submit").click();
+    await toast(chen, "第 2 轮返厂已作废");
+    await chen.locator(".void-note").waitFor();
+    const last = t(chen, "last-round");
+    await last.waitFor();
+    const lastText = await last.innerText();
+    expect(lastText.includes("第 1 轮已发走"), `last-round missing round 1 title: ${lastText}`);
+    expect(lastText.includes("YT00088776655"), `last-round missing round 1 inbound tracking: ${lastText}`);
+    expect(lastText.includes("YT00388776655"), `last-round missing round 1 outbound tracking: ${lastText}`);
+    expect(!lastText.includes("undefined"), `last-round rendered undefined: ${lastText}`);
+    expect(
+      consoleErrors.filter(e => e.includes("pageerror")).length === pageErrorsBefore,
+      "voiding return round 2 raised pageerror"
+    );
   });
 
   await step("process-note-with-image", async () => {

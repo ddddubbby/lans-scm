@@ -225,6 +225,46 @@ try {
     rep
   );
 
+  // Nested assign.assigneeId: cross-tenant rejected with zero rows, colleague owns order with CREATE + ASSIGN
+  const ordersBeforeAssign = sql("SELECT COUNT(*) FROM service_order");
+  await rejects(
+    "create with other-tenant assignee",
+    post("admin", "/serviceOrder/create", {
+      customerId: 5001,
+      serviceType: "REPAIR",
+      problem: "跨企业指派",
+      assign: { assigneeId: 2001 }
+    }),
+    /请选择本企业在职的责任人/
+  );
+  check(
+    "cross-tenant assign.create created 0 orders",
+    sql("SELECT COUNT(*) FROM service_order") === ordersBeforeAssign,
+    ordersBeforeAssign
+  );
+  const withColleague = await must(
+    "create with colleague assign",
+    post("admin", "/serviceOrder/create", {
+      customerId: 5001,
+      serviceType: "REPAIR",
+      problem: "同事接手",
+      assign: { assigneeId: 1003, content: "请李强跟进" }
+    })
+  );
+  const colleagueActions = withColleague.records.map(r => r.action);
+  check(
+    "colleague assign.create is owned by colleague with CREATE then ASSIGN records",
+    withColleague.order.assigneeId === 1003 &&
+      withColleague.order.assigneeName === "李强" &&
+      withColleague.order.creatorId === 1001 &&
+      colleagueActions.join(",") === "CREATE,ASSIGN" &&
+      /请李强跟进/.test(withColleague.records[1].content ?? ""),
+    {
+      order: withColleague.order,
+      records: withColleague.records.map(r => ({ action: r.action, content: r.content }))
+    }
+  );
+
   // Concurrent doc link race
   const mk = async problem => (await must(problem, post("fresh_admin", "/serviceOrder/create", { customerName: "并发客户", serviceType: "REPAIR", problem }))).order;
   const racers = [await mk("并发关联甲"), await mk("并发关联乙")];

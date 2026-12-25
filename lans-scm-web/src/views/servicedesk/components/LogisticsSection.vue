@@ -9,7 +9,16 @@ import { useOrder } from "../utils/orderContext";
 import { useAction } from "../utils/useAction";
 import { ask } from "../utils/feedback";
 import { lastDoneRound } from "../utils/progress";
-import { KIND_NAME, dateTime, mdOf, newRoundKinds, nodeRecords, voidKinds, type LogisticsKind } from "../utils/domain";
+import {
+  KIND_NAME,
+  NODES,
+  dateTime,
+  mdOf,
+  newRoundKinds,
+  nodeRecords,
+  voidKinds,
+  type LogisticsKind
+} from "../utils/domain";
 
 const props = defineProps<{ kind: LogisticsKind; title: string; voided?: boolean }>();
 const emit = defineEmits<{ newShip: []; voidRound: [kind: LogisticsKind] }>();
@@ -44,7 +53,13 @@ const lastShipTime = computed(() =>
   shipRecord.value ? dateTime(shipRecord.value.occurTime || shipRecord.value.createTime) : ""
 );
 const lastShipNo = computed(() => shipRecord.value?.trackingNo || "");
-const NODE_LABEL: Record<string, string> = { TRANSIT: "在途", RECEIVED: "签收", REPAIRED: "修好", SENT: "发走" };
+const NODE_LABEL: Record<string, string> = {
+  WAITING: "待寄回",
+  TRANSIT: "在途",
+  RECEIVED: "签收",
+  REPAIRED: "修好",
+  SENT: "发走"
+};
 const lastReturnLine = computed(() => {
   if (props.kind !== "RETURN" || !lastRound.value) return "";
   const map = nodeRecords(records.value, lastRound.value);

@@ -217,7 +217,7 @@ export function newRoundKinds(o: ServiceOrder): LogisticsKind[] {
 }
 export function voidKinds(o: ServiceOrder): LogisticsKind[] {
   const kinds: LogisticsKind[] = [];
-  if (o.needShip || !o.shippedTime) kinds.push("SHIP");
+  if (o.shipDueDate && (o.needShip || !o.shippedTime)) kinds.push("SHIP");
   if (returnPending(o)) kinds.push("RETURN");
   return kinds;
 }
