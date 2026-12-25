@@ -9,5 +9,5 @@ import java.util.List;
  */
 public record OrderForm(Long id, Integer version, Integer customerId, String customerName, String linkman,
                         String linkphone, String serialCode, String goodsName, ServiceType serviceType,
-                        String problem, List<String> images) implements OrderCommand {
+                        String problem, List<String> images, AssignRequest assign) implements OrderCommand {
 }

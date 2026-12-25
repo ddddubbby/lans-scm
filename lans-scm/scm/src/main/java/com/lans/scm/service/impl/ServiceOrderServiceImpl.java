@@ -50,12 +50,20 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         applyInfo(order, form, actor);
         resolveSerial(order, form, actor);
         List<String> images = ServiceImageValidator.validate(form.images());
+        AssignRequest assign = form.assign();
+        User assignee = null;
+        String assignContent = null;
+        if (assign != null && assign.assigneeId() != null
+                && !Objects.equals(assign.assigneeId(), actor.userId())) {
+            assignee = requireAssignee(assign.assigneeId(), actor);
+            assignContent = ServiceText.optional(assign.content(), "说明", LONG);
+        }
 
         LocalDateTime now = ServiceClock.now();
         order.setEnterpriseId(actor.enterpriseId());
         order.setCreatorId(actor.userId());
-        order.setAssigneeId(actor.userId());
-        order.setAssigneeName(actor.name());
+        order.setAssigneeId(assignee == null ? actor.userId() : assignee.getId());
+        order.setAssigneeName(assignee == null ? actor.name() : assignee.getNickname());
         order.setVersion(0);
         order.setCreateTime(now);
         order.setCreateBy(actor.name());
@@ -64,6 +72,12 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         orderMapper.insert(order);
         transitions.addRecord(order, ServiceAction.CREATE, actor, order.getProblem(), images, r -> {
         });
+        if (assignee != null) {
+            String change = "责任人：" + actor.name() + " → " + assignee.getNickname();
+            transitions.addRecord(order, ServiceAction.ASSIGN, actor,
+                    assignContent == null ? change : change + "\n" + assignContent, List.of(), r -> {
+                    });
+        }
         return order.getId();
     }
 
@@ -118,14 +132,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         if (Objects.equals(transition.before().getAssigneeId(), request.assigneeId())) {
             throw new ServiceDomainException("该工单当前已由该员工负责");
         }
-        User user = request.assigneeId() == null ? null : userMapper.selectById(request.assigneeId());
-        if (user == null || user.getEnterpriseId() != actor.enterpriseId()
-                || user.getDeleteStatus() != 0 || !user.isEnabled()) {
-            throw new ServiceDomainException("请选择本企业在职的责任人");
-        }
-        if (!guard.userHasMenu(user.getId(), actor.enterpriseId(), ServiceMenu.ORDER)) {
-            throw new ServiceDomainException("接手人没有服务工单权限");
-        }
+        User user = requireAssignee(request.assigneeId(), actor);
         ServiceOrder after = transition.after();
         after.setAssigneeId(user.getId());
         after.setAssigneeName(user.getNickname());
@@ -205,9 +212,6 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         String trackingNo = trackingNo(request.trackingNo(), request.noExpress());
         LocalDateTime now = ServiceClock.now();
         LocalDateTime occurTime = occurTimeOrNow(request.occurTime(), now);
-        if (occurTime.isAfter(now)) {
-            throw new ServiceDomainException("发生时间不能晚于当前时间");
-        }
         ServiceOrder after = transition.after();
         after.setShipNo(trackingNo);
         after.setShippedTime(occurTime);
@@ -535,7 +539,29 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         return trackingNo;
     }
 
+    private User requireAssignee(Integer id, ServiceActor actor) {
+        User user = id == null ? null : userMapper.selectById(id);
+        if (user == null || user.getEnterpriseId() != actor.enterpriseId()
+                || user.getDeleteStatus() != 0 || !user.isEnabled()) {
+            throw new ServiceDomainException("请选择本企业在职的责任人");
+        }
+        if (!guard.userHasMenu(user.getId(), actor.enterpriseId(), ServiceMenu.ORDER)) {
+            throw new ServiceDomainException("接手人没有服务工单权限");
+        }
+        return user;
+    }
+
     private static LocalDateTime occurTimeOrNow(LocalDateTime occurTime, LocalDateTime now) {
-        return occurTime == null ? now : occurTime.truncatedTo(ChronoUnit.SECONDS);
+        if (occurTime == null) {
+            return now;
+        }
+        LocalDateTime truncated = occurTime.truncatedTo(ChronoUnit.SECONDS);
+        if (truncated.isAfter(now)) {
+            if (truncated.isAfter(now.plusMinutes(2))) {
+                throw new ServiceDomainException("发生时间不能晚于当前时间");
+            }
+            return now;
+        }
+        return truncated;
     }
 }

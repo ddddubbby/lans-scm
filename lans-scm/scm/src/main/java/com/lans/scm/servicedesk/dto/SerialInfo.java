@@ -8,6 +8,6 @@ public record SerialInfo(String serialCode, Long serialProductId, String goodsNa
                          List<OpenOrder> openOrders) {
 
     public record OpenOrder(Long id, String code, ServiceOrderStatus status, Integer assigneeId,
-                            String assigneeName, String problem) {
+                            String assigneeName, Integer customerId, String customerName, String problem) {
     }
 }

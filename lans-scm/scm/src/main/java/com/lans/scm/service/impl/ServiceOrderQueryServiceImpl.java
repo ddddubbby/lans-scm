@@ -76,9 +76,15 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
                         query.getEndDate() == null ? null : query.getEndDate().plusDays(1).atStartOfDay());
         if (StrUtil.isNotBlank(query.getCustomer())) {
             String keyword = StrUtil.trim(query.getCustomer());
-            where.and(w -> w.like(ServiceOrder::getCustomerName, keyword)
-                    .or().like(ServiceOrder::getLinkman, keyword)
-                    .or().like(ServiceOrder::getLinkphone, keyword));
+            String normalizedKeyword = ServiceSerialNormalizer.normalize(keyword);
+            where.and(w -> {
+                w.like(ServiceOrder::getCustomerName, keyword)
+                        .or().like(ServiceOrder::getLinkman, keyword)
+                        .or().like(ServiceOrder::getLinkphone, keyword);
+                if (!normalizedKeyword.isEmpty()) {
+                    w.or().like(ServiceOrder::getSerialCode, normalizedKeyword);
+                }
+            });
         }
         if (reportDrillIds != null) {
             where.in(ServiceOrder::getId, reportDrillIds);
@@ -87,7 +93,7 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
             where.in(ServiceOrder::getId, parseIds(query.getIds()));
         }
         String serialCode = ServiceSerialNormalizer.normalize(query.getSerialCode());
-        where.eq(!serialCode.isEmpty(), ServiceOrder::getSerialCode, serialCode);
+        where.like(!serialCode.isEmpty(), ServiceOrder::getSerialCode, serialCode);
         if (StrUtil.isNotBlank(query.getCode())) {
             OptionalLong id = ServiceOrderCode.parseId(query.getCode());
             where.eq(ServiceOrder::getId, id.orElse(-1));
@@ -239,7 +245,7 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
         List<SerialInfo.OpenOrder> open = orders.stream()
                 .filter(o -> o.getStatus() != ServiceOrderStatus.CLOSED)
                 .map(o -> new SerialInfo.OpenOrder(o.getId(), o.getCode(), o.getStatus(), o.getAssigneeId(),
-                        o.getAssigneeName(), o.getProblem()))
+                        o.getAssigneeName(), o.getCustomerId(), o.getCustomerName(), o.getProblem()))
                 .toList();
         return new SerialInfo(normalized, product == null ? null : product.getId(),
                 product == null ? null : product.getGoodsName(), orders.size(), open);

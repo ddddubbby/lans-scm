@@ -1,5 +1,6 @@
 package com.lans.scm.servicedesk;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.lans.scm.bean.ServiceOrder;
@@ -12,6 +13,7 @@ import com.lans.scm.service.impl.ServiceOrderTransitions;
 import com.lans.scm.service.impl.ServiceSerialLookup;
 import com.lans.scm.servicedesk.dto.MonthlyReport;
 import com.lans.scm.servicedesk.dto.OrderPageQuery;
+import com.lans.scm.servicedesk.dto.SerialInfo;
 import com.lans.scm.servicedesk.dto.UserOption;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +41,7 @@ class ServiceDeskOrderQueryTest {
     private ServiceOrderMapper orderMapper;
     private UserMapper userMapper;
     private ServiceReportService reportService;
+    private ServiceSerialLookup serialLookup;
     private ServiceOrderQueryServiceImpl service;
 
     @BeforeAll
@@ -52,11 +55,12 @@ class ServiceDeskOrderQueryTest {
         orderMapper = mock(ServiceOrderMapper.class);
         userMapper = mock(UserMapper.class);
         reportService = mock(ServiceReportService.class);
+        serialLookup = mock(ServiceSerialLookup.class);
 
         service = new ServiceOrderQueryServiceImpl();
         ReflectionTestUtils.setField(service, "guard", guard);
         ReflectionTestUtils.setField(service, "transitions", mock(ServiceOrderTransitions.class));
-        ReflectionTestUtils.setField(service, "serialLookup", mock(ServiceSerialLookup.class));
+        ReflectionTestUtils.setField(service, "serialLookup", serialLookup);
         ReflectionTestUtils.setField(service, "docService", mock(ServiceOrderDocService.class));
         ReflectionTestUtils.setField(service, "orderMapper", orderMapper);
         ReflectionTestUtils.setField(service, "recordMapper", mock(ServiceRecordMapper.class));
@@ -185,8 +189,107 @@ class ServiceDeskOrderQueryTest {
         String sql = wrapper.getSqlSegment();
         Collection<Object> values = wrapper.getParamNameValuePairs().values();
         assertTrue(sql.contains("customerName LIKE") && sql.contains("linkman LIKE")
-                && sql.contains("linkphone LIKE"), sql);
-        assertEquals(3, values.stream().filter("%13957100001%"::equals).count(), values.toString());
+                && sql.contains("linkphone LIKE") && sql.contains("serialCode LIKE"), sql);
+        assertEquals(4, values.stream().filter("%13957100001%"::equals).count(), values.toString());
+    }
+
+    @Test
+    void customerKeywordAlsoMatchesNormalizedSerialForFullAndPartialInput() {
+        for (String[] c : new String[][]{
+                {"SN240655", "SN240655"}, {"sn 240655", "SN240655"}, {"240655", "240655"}}) {
+            clearInvocations(orderMapper);
+            OrderPageQuery query = new OrderPageQuery();
+            query.setCustomer(" " + c[0] + " ");
+            QueryWrapper<ServiceOrder> wrapper = pageWrapper(query);
+
+            String sql = wrapper.getSqlSegment();
+            Collection<Object> values = wrapper.getParamNameValuePairs().values();
+            assertTrue(sql.contains("serialCode LIKE"), c[0] + " -> " + sql);
+            assertTrue(values.contains("%" + c[1] + "%"), c[0] + " -> " + values);
+            assertTrue(values.contains("%" + c[0] + "%"), c[0] + " -> " + values);
+        }
+    }
+
+    @Test
+    void serialCodeFilterMatchesPartialNormalizedValue() {
+        for (String[] c : new String[][]{
+                {"SN240655", "SN240655"}, {"sn 240655", "SN240655"}, {"240655", "240655"}}) {
+            clearInvocations(orderMapper);
+            OrderPageQuery query = new OrderPageQuery();
+            query.setSerialCode(c[0]);
+            QueryWrapper<ServiceOrder> wrapper = pageWrapper(query);
+
+            String sql = wrapper.getSqlSegment();
+            Collection<Object> values = wrapper.getParamNameValuePairs().values();
+            assertTrue(sql.contains("serialCode LIKE"), c[0] + " -> " + sql);
+            assertFalse(sql.contains("serialCode ="), c[0] + " -> " + sql);
+            assertTrue(values.contains("%" + c[1] + "%"), c[0] + " -> " + values);
+        }
+    }
+
+    @Test
+    void serialInfoStaysExactAndReturnsOpenOrderCustomerAndOwner() {
+        ServiceOrder open = new ServiceOrder();
+        open.setId(11L);
+        open.setStatus(ServiceOrderStatus.SUMMARIZING);
+        open.setAssigneeId(1002);
+        open.setAssigneeName("陈芳");
+        open.setCustomerId(5001);
+        open.setCustomerName("杭州精衡仪器有限公司");
+        open.setProblem("开机不显示");
+        ServiceOrder closed = new ServiceOrder();
+        closed.setId(12L);
+        closed.setStatus(ServiceOrderStatus.CLOSED);
+        when(serialLookup.findUnique(" sn 240655 ", "SN240655", 9001)).thenReturn(null);
+        when(orderMapper.selectList(any())).thenReturn(List.of(open, closed));
+
+        SerialInfo info = service.serialInfo(" sn 240655 ");
+
+        assertEquals("SN240655", info.serialCode());
+        assertEquals(2, info.serviceCount());
+        assertEquals(1, info.openOrders().size());
+        SerialInfo.OpenOrder row = info.openOrders().get(0);
+        assertEquals(11L, row.id());
+        assertEquals("FW00000011", row.code());
+        assertEquals(ServiceOrderStatus.SUMMARIZING, row.status());
+        assertEquals(1002, row.assigneeId());
+        assertEquals("陈芳", row.assigneeName());
+        assertEquals(5001, row.customerId());
+        assertEquals("杭州精衡仪器有限公司", row.customerName());
+        assertEquals("开机不显示", row.problem());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<ServiceOrder>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(orderMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("serialCode ="), sql);
+        assertFalse(sql.contains("serialCode LIKE"), sql);
+        assertTrue(captor.getValue().getParamNameValuePairs().values().contains("SN240655"));
+        verify(serialLookup).findUnique(" sn 240655 ", "SN240655", 9001);
+    }
+
+    @Test
+    void historyStaysExactOnSerialCode() {
+        when(orderMapper.selectList(any())).thenReturn(List.of());
+
+        service.history(" sn 240655 ", null, null, null);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<ServiceOrder>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(orderMapper).selectList(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("serialCode ="), sql);
+        assertFalse(sql.contains("serialCode LIKE"), sql);
+        assertTrue(captor.getValue().getParamNameValuePairs().values().contains("SN240655"));
+    }
+
+    @Test
+    void statusFilterAppliesForSummarizing() {
+        OrderPageQuery query = new OrderPageQuery();
+        query.setStatus(ServiceOrderStatus.SUMMARIZING);
+        QueryWrapper<ServiceOrder> wrapper = pageWrapper(query);
+
+        assertTrue(wrapper.getSqlSegment().contains("status ="), wrapper.getSqlSegment());
     }
 
     @Test

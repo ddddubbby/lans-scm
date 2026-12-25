@@ -8,11 +8,19 @@ import com.lans.scm.service.impl.ServiceSerialLookup;
 import com.lans.scm.servicedesk.dto.AssignRequest;
 import com.lans.scm.servicedesk.dto.MeasureRequest;
 import com.lans.scm.servicedesk.dto.OrderForm;
+import com.lans.scm.servicedesk.dto.ReturnNodeRequest;
+import com.lans.scm.servicedesk.dto.ShipRequest;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -222,7 +230,7 @@ class ServiceDeskOrderServiceTest {
 
     private static OrderForm infoForm(long id, String serialCode, String goodsName) {
         return new OrderForm(id, 0, null, "客户", "张伟", "13957100001", serialCode, goodsName,
-                ServiceType.REPAIR, "问题", null);
+                ServiceType.REPAIR, "问题", null, null);
     }
 
     private static ServiceOrder infoOrder(long id, String serialCode, String goodsName, Long serialProductId) {
@@ -293,8 +301,12 @@ class ServiceDeskOrderServiceTest {
     }
 
     private static OrderForm form(Integer customerId) {
-        return new OrderForm(null, null, customerId, "手填客户", null, null, null, null,
-                ServiceType.REPAIR, "问题", null);
+        return createForm(customerId, "手填客户", null);
+    }
+
+    private static OrderForm createForm(Integer customerId, String customerName, AssignRequest assign) {
+        return new OrderForm(null, null, customerId, customerName, null, null, null, null,
+                ServiceType.REPAIR, "问题", null, assign);
     }
 
     @Test
@@ -330,5 +342,171 @@ class ServiceDeskOrderServiceTest {
         assertEquals(88L, service.create(form(5001)));
         verify(orderMapper).insert(argThat(o -> o.getCustomerId() != null && o.getCustomerId() == 5001
                 && "杭州精衡仪器有限公司".equals(o.getCustomerName())));
+    }
+
+    private void stubCreatedId(long id) {
+        doAnswer(inv -> {
+            inv.getArgument(0, ServiceOrder.class).setId(id);
+            return 1;
+        }).when(orderMapper).insert(any(ServiceOrder.class));
+    }
+
+    @Test
+    void createWithColleagueAssignsFinalOwnerAndWritesCreateThenAssignRecords() {
+        when(userMapper.selectById(1002)).thenReturn(activeUser(1002, 9001));
+        when(guard.userHasMenu(1002, 9001, ServiceMenu.ORDER)).thenReturn(true);
+        stubCreatedId(88L);
+
+        assertEquals(88L, service.create(createForm(null, "手填客户",
+                new AssignRequest(null, null, 1002, " 请跟进 "))));
+
+        ArgumentCaptor<ServiceOrder> inserted = ArgumentCaptor.forClass(ServiceOrder.class);
+        verify(orderMapper, times(1)).insert(inserted.capture());
+        assertEquals(1002, inserted.getValue().getAssigneeId());
+        assertEquals("陈芳", inserted.getValue().getAssigneeName());
+
+        InOrder flow = inOrder(orderMapper, transitions);
+        flow.verify(orderMapper).insert(any(ServiceOrder.class));
+        flow.verify(transitions).addRecord(any(ServiceOrder.class), eq(ServiceAction.CREATE), eq(ACTOR),
+                eq("问题"), anyList(), any());
+        flow.verify(transitions).addRecord(any(ServiceOrder.class), eq(ServiceAction.ASSIGN), eq(ACTOR),
+                eq("责任人：王主管 → 陈芳\n请跟进"), anyList(), any());
+        verify(guard).userHasMenu(1002, 9001, ServiceMenu.ORDER);
+    }
+
+    @Test
+    void createWithSelfAsAssigneeTreatsAsOwnAndWritesNoAssignRecord() {
+        stubCreatedId(88L);
+
+        assertEquals(88L, service.create(createForm(null, "手填客户",
+                new AssignRequest(null, null, 1001, "自己跟进"))));
+
+        ArgumentCaptor<ServiceOrder> inserted = ArgumentCaptor.forClass(ServiceOrder.class);
+        verify(orderMapper, times(1)).insert(inserted.capture());
+        assertEquals(1001, inserted.getValue().getAssigneeId());
+        assertEquals("王主管", inserted.getValue().getAssigneeName());
+        verify(userMapper, never()).selectById(any());
+        verify(guard, never()).userHasMenu(any(), any(), any());
+        verify(transitions).addRecord(any(ServiceOrder.class), eq(ServiceAction.CREATE), eq(ACTOR),
+                eq("问题"), anyList(), any());
+        verify(transitions, never()).addRecord(any(ServiceOrder.class), eq(ServiceAction.ASSIGN),
+                any(), anyString(), anyList(), any());
+    }
+
+    @Test
+    void createWithInvalidOrCrossTenantAssigneeInsertsNothing() {
+        for (User bad : new User[]{null, activeUser(1002, 9002), inactive(activeUser(1002, 9001)),
+                deleted(activeUser(1002, 9001))}) {
+            when(userMapper.selectById(1002)).thenReturn(bad);
+            ServiceDomainException ex = assertThrows(ServiceDomainException.class,
+                    () -> service.create(createForm(null, "手填客户",
+                            new AssignRequest(null, null, 1002, "改派"))));
+            assertEquals("请选择本企业在职的责任人", ex.getMessage());
+        }
+        verify(guard, never()).userHasMenu(any(), any(), any());
+        verify(orderMapper, never()).insert(any(ServiceOrder.class));
+        verifyNoInteractions(transitions);
+    }
+
+    @Test
+    void createWithAssigneeLackingOrderMenuInsertsNothing() {
+        when(userMapper.selectById(1002)).thenReturn(activeUser(1002, 9001));
+        when(guard.userHasMenu(1002, 9001, ServiceMenu.ORDER)).thenReturn(false);
+
+        ServiceDomainException ex = assertThrows(ServiceDomainException.class,
+                () -> service.create(createForm(null, "手填客户",
+                        new AssignRequest(null, null, 1002, "改派"))));
+        assertEquals("接手人没有服务工单权限", ex.getMessage());
+        verify(orderMapper, never()).insert(any(ServiceOrder.class));
+        verifyNoInteractions(transitions);
+    }
+
+    @Test
+    void shipClampsOccurTimeSlightlyAheadOfServerClock() {
+        ServiceOrder before = order(1L, 1001, null);
+        LocalDateTime earliest = ServiceClock.now();
+        LocalDateTime slightlyAhead = earliest.plusSeconds(90);
+        ShipRequest request = new ShipRequest(1L, 0, "SF123", false, slightlyAhead, null);
+        ServiceOrderTransitions.Transition transition = new ServiceOrderTransitions.Transition(
+                ServiceAction.SHIP, ACTOR, before, copy(before));
+        when(transitions.begin(eq(ServiceAction.SHIP), eq(request), eq(ACTOR), isNull())).thenReturn(transition);
+
+        assertEquals(1L, service.ship(request));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Consumer<ServiceRecord>> logistics = ArgumentCaptor.forClass(Consumer.class);
+        verify(transitions).addRecord(eq(transition), isNull(), logistics.capture());
+        ServiceRecord record = new ServiceRecord();
+        logistics.getValue().accept(record);
+        LocalDateTime recorded = record.getOccurTime();
+        assertNotNull(recorded);
+        assertFalse(recorded.isBefore(earliest), recorded + " vs " + earliest);
+        assertFalse(recorded.isAfter(ServiceClock.now()), "clamped occurrence must not be in the future");
+        assertTrue(recorded.isBefore(slightlyAhead), "server now replaced the 90s-ahead client value");
+        verify(transitions).commit(transition);
+    }
+
+    @Test
+    void shipRejectsOccurTimeMoreThanTwoMinutesAhead() {
+        ServiceOrder before = order(1L, 1001, null);
+        ShipRequest request = new ShipRequest(1L, 0, "SF123", false,
+                ServiceClock.now().plusSeconds(300), null);
+        when(transitions.begin(eq(ServiceAction.SHIP), eq(request), eq(ACTOR), isNull()))
+                .thenReturn(new ServiceOrderTransitions.Transition(ServiceAction.SHIP, ACTOR, before, copy(before)));
+
+        ServiceDomainException ex = assertThrows(ServiceDomainException.class, () -> service.ship(request));
+        assertEquals("发生时间不能晚于当前时间", ex.getMessage());
+        verify(transitions, never()).commit(any());
+        verify(transitions, never()).addRecord(any(), any(), any());
+    }
+
+    @Test
+    void returnNodeClampsOccurTimeSlightlyAheadOfServerClock() {
+        ServiceOrder before = order(1L, 1001, null);
+        before.setStatus(ServiceOrderStatus.PROCESSING);
+        before.setReturnNode(ServiceReturnNode.WAITING);
+        before.setReturnRound(1);
+        LocalDateTime earliest = ServiceClock.now();
+        LocalDateTime slightlyAhead = earliest.plusSeconds(90);
+        ReturnNodeRequest request = new ReturnNodeRequest(1L, 0, ServiceReturnNode.TRANSIT, "YT200", false,
+                slightlyAhead, null, null);
+        ServiceOrderTransitions.Transition transition = new ServiceOrderTransitions.Transition(
+                ServiceAction.RETURN_NODE, ACTOR, before, copy(before));
+        when(transitions.begin(eq(ServiceAction.RETURN_NODE), eq(request), eq(ACTOR), isNull()))
+                .thenReturn(transition);
+        when(recordMapper.selectList(any())).thenReturn(List.of());
+
+        assertEquals(1L, service.returnNode(request));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Consumer<ServiceRecord>> logistics = ArgumentCaptor.forClass(Consumer.class);
+        verify(transitions).addRecord(eq(transition.after()), eq(ServiceAction.RETURN_NODE), eq(ACTOR),
+                isNull(), anyList(), logistics.capture());
+        ServiceRecord record = new ServiceRecord();
+        logistics.getValue().accept(record);
+        LocalDateTime recorded = record.getOccurTime();
+        assertNotNull(recorded);
+        assertFalse(recorded.isBefore(earliest), recorded + " vs " + earliest);
+        assertFalse(recorded.isAfter(ServiceClock.now()), "clamped occurrence must not be in the future");
+        assertTrue(recorded.isBefore(slightlyAhead), "server now replaced the 90s-ahead client value");
+    }
+
+    @Test
+    void returnNodeRejectsOccurTimeMoreThanTwoMinutesAhead() {
+        ServiceOrder before = order(1L, 1001, null);
+        before.setStatus(ServiceOrderStatus.PROCESSING);
+        before.setReturnNode(ServiceReturnNode.WAITING);
+        before.setReturnRound(1);
+        ReturnNodeRequest request = new ReturnNodeRequest(1L, 0, ServiceReturnNode.TRANSIT, "YT200", false,
+                ServiceClock.now().plusSeconds(300), null, null);
+        when(transitions.begin(eq(ServiceAction.RETURN_NODE), eq(request), eq(ACTOR), isNull()))
+                .thenReturn(new ServiceOrderTransitions.Transition(ServiceAction.RETURN_NODE, ACTOR, before,
+                        copy(before)));
+        when(recordMapper.selectList(any())).thenReturn(List.of());
+
+        ServiceDomainException ex = assertThrows(ServiceDomainException.class, () -> service.returnNode(request));
+        assertEquals("发生时间不能晚于当前时间", ex.getMessage());
+        verify(transitions, never()).commit(any());
+        verify(transitions, never()).addRecord(any(), any(), any());
     }
 }
