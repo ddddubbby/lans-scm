@@ -20,8 +20,8 @@ public interface RoleMapper extends BaseMapper<Role> {
 
     List<Role> getSelectedRolesByMenuId(@Param(value = "menuId")Long menuId);
 
-    @Select("SELECT r.id, r.tag FROM role r INNER JOIN user_role ur ON r.id = ur.roleId WHERE ur.userId = #{userId} AND (r.deleteStatus IS NULL OR r.deleteStatus = 0)")
-    List<Role> selectActiveRolesByUserId(@Param("userId") Integer userId);
+    @Select("SELECT r.id, r.tag FROM role r INNER JOIN user_role ur ON r.id = ur.roleId WHERE ur.userId = #{userId} AND (ur.enterpriseId = #{enterpriseId} OR ur.enterpriseId IS NULL) AND (r.deleteStatus IS NULL OR r.deleteStatus = 0)")
+    List<Role> selectActiveRolesByUserId(@Param("userId") Integer userId, @Param("enterpriseId") Integer enterpriseId);
 
     @Select("select * from role where tag = #{tag}")
     Role getRoleByTag(String tag);

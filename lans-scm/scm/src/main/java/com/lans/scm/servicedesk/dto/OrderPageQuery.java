@@ -19,8 +19,12 @@ public class OrderPageQuery {
     private Integer customerId;
     private String serialCode;
     private String code;
-    /**按逗号分隔的工单 id 精确过滤(报表下钻),最多 200 个*/
+    /**按逗号分隔的工单 id 精确过滤(旧下钻参数),最多 200 个*/
     private String ids;
+    /**报表下钻月份 YYYY-MM,与 reportMetric 成对出现,服务端现算对应工单再分页*/
+    private String reportMonth;
+    /**报表下钻指标:total/unclosed/quality/training/calibration/repair/parts/repairTime*/
+    private String reportMetric;
     @DateTimeFormat(pattern = "yyyy-MM-dd")
     private LocalDate startDate;
     @DateTimeFormat(pattern = "yyyy-MM-dd")

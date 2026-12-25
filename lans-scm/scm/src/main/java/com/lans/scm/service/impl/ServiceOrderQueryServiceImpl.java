@@ -9,15 +9,20 @@ import com.lans.scm.bean.*;
 import com.lans.scm.mapper.*;
 import com.lans.scm.service.ServiceOrderDocService;
 import com.lans.scm.service.ServiceOrderQueryService;
+import com.lans.scm.service.ServiceReportService;
 import com.lans.scm.servicedesk.*;
 import com.lans.scm.servicedesk.dto.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
@@ -25,6 +30,9 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int OPTION_LIMIT = 50;
     private static final int MAX_FILTER_IDS = 200;
+    private static final Pattern REPORT_MONTH = Pattern.compile("\\d{4}-(0[1-9]|1[0-2])");
+    private static final Set<String> REPORT_METRICS = Set.of(
+            "total", "unclosed", "quality", "training", "calibration", "repair", "parts", "repairTime", "time");
 
     @Autowired
     ServicePermissionGuard guard;
@@ -42,11 +50,20 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
     UserMapper userMapper;
     @Autowired
     CustomerMapper customerMapper;
+    @Autowired
+    ServiceReportService reportService;
 
     @Override
     public Page<ServiceOrder> page(OrderPageQuery query) {
         ServiceActor actor = guard.require(ServiceMenu.ORDER);
         LocalDate today = ServiceClock.today();
+        int current = query.getCurrentPage() == null ? 1 : Math.max(1, query.getCurrentPage());
+        int size = query.getPageSize() == null || query.getPageSize() < 1
+                ? DEFAULT_PAGE_SIZE : Math.min(MAX_PAGE_SIZE, query.getPageSize());
+        List<Long> reportDrillIds = reportDrillIds(query, actor.enterpriseId());
+        if (reportDrillIds != null && reportDrillIds.isEmpty()) {
+            return new Page<>(current, size, 0);
+        }
         QueryWrapper<ServiceOrder> wrapper = new QueryWrapper<>();
         LambdaQueryWrapper<ServiceOrder> where = wrapper.lambda()
                 .eq(ServiceOrder::getEnterpriseId, actor.enterpriseId())
@@ -63,6 +80,9 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
                     .or().like(ServiceOrder::getLinkman, keyword)
                     .or().like(ServiceOrder::getLinkphone, keyword));
         }
+        if (reportDrillIds != null) {
+            where.in(ServiceOrder::getId, reportDrillIds);
+        }
         if (StrUtil.isNotBlank(query.getIds())) {
             where.in(ServiceOrder::getId, parseIds(query.getIds()));
         }
@@ -74,11 +94,35 @@ public class ServiceOrderQueryServiceImpl implements ServiceOrderQueryService {
         }
         (query.getScope() == null ? ServiceOrderScope.ALL : query.getScope()).apply(where, actor, today);
         (query.getSort() == null ? ServiceOrderSort.urgent : query.getSort()).apply(wrapper, today);
-
-        int current = query.getCurrentPage() == null ? 1 : Math.max(1, query.getCurrentPage());
-        int size = query.getPageSize() == null || query.getPageSize() < 1
-                ? DEFAULT_PAGE_SIZE : Math.min(MAX_PAGE_SIZE, query.getPageSize());
         return orderMapper.selectPage(new Page<>(current, size), wrapper);
+    }
+
+    /**
+     * 报表下钻:按月份和指标现算工单 id,返回 null 表示未使用该下钻参数
+     */
+    private List<Long> reportDrillIds(OrderPageQuery query, int enterpriseId) {
+        String month = StrUtil.trim(query.getReportMonth());
+        String metric = StrUtil.trim(query.getReportMetric());
+        boolean hasMonth = StrUtil.isNotBlank(month);
+        boolean hasMetric = StrUtil.isNotBlank(metric);
+        if (!hasMonth && !hasMetric) {
+            return null;
+        }
+        if (!hasMonth || !hasMetric || !REPORT_MONTH.matcher(month).matches()
+                || !REPORT_METRICS.contains(metric)) {
+            throw new ServiceDomainException("请求参数格式不正确");
+        }
+        YearMonth yearMonth;
+        try {
+            yearMonth = YearMonth.parse(month);
+        } catch (DateTimeParseException e) {
+            throw new ServiceDomainException("请求参数格式不正确");
+        }
+        MonthlyReport report = reportService.computeMonthly(enterpriseId, yearMonth);
+        String key = "time".equals(metric) ? "repairTime" : metric;
+        List<Long> ids = report == null || report.getDrillOrderIds() == null
+                ? null : report.getDrillOrderIds().get(key);
+        return ids == null ? List.of() : ids;
     }
 
     private static List<Long> parseIds(String ids) {

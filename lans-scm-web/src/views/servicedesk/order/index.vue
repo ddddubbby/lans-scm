@@ -24,10 +24,11 @@ const orderId = Number(route.query.id) || null;
 /* 进详情时要直接打开的操作，只用一次 */
 const todo = text(window.history.state?.sdTodo);
 if (todo) window.history.replaceState({ ...window.history.state, sdTodo: null }, "");
-const month = /^\d{4}-\d{2}$/.test(text(route.query.month) || "") ? text(route.query.month) : null;
-const drill = month ? (text(route.query.drill) as DrillKey) || null : null;
-const rawIds = text(route.query.ids);
-const drillIds = rawIds === undefined ? null : rawIds;
+const rawMonth = text(route.query.drillMonth) || text(route.query.month) || "";
+const month = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : null;
+const rawMetric = text(route.query.drillMetric) || text(route.query.drill) || "";
+const drill = month ? (rawMetric as DrillKey) || null : null;
+const drillLabel = text(route.query.drillLabel) || null;
 
 const denied = ref(false);
 const creating = ref(false);
@@ -60,8 +61,8 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload)
     <OrderList
       v-else
       :drill="drill"
-      :month="month"
-      :drill-ids="drillIds"
+      :drill-month="month"
+      :drill-label="drillLabel"
       @create="creating = true"
       @denied="denied = true" />
     <OrderDrawer v-if="creating" @close="creating = false" @created="created" />

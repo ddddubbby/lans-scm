@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 新建工单和修改基本信息共用一张表单 */
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import SdModal from "./SdModal.vue";
 import ServiceIcon from "./ServiceIcon.vue";
@@ -17,7 +17,7 @@ import {
   type SerialInfo,
   type ServiceOrder
 } from "@/api/servicedesk";
-import { TYPE_NAME, normSerial } from "../utils/domain";
+import { TYPE_NAME } from "../utils/domain";
 import { toast, useDirtySource } from "../utils/feedback";
 import { addImages, pastedImages } from "../utils/images";
 
@@ -63,28 +63,30 @@ const busy = ref(false);
 const root = ref<HTMLElement>();
 
 /* 只覆盖自动带出的联系人、电话，手填的不动 */
-const auto = { linkman: "", linkphone: "", goodsName: "" };
+const auto = { linkman: "", linkphone: "" };
 function fill(key: "linkman" | "linkphone", value: string) {
   if (form[key] && form[key] !== auto[key]) return;
   form[key] = value;
   auto[key] = value;
 }
-/* 货品：已有或手填的不动，匹配不到时也不清空 */
-const initialSerial = o?.serialCode || "";
-const goodsEdited = ref(false);
-const serialChanged = () => !o || normSerial(form.serialCode) !== normSerial(initialSerial);
+/* 货品：新建时按匹配到的货品档案自动带出，切换机器号后清掉旧自动值；手填或已有值不动 */
+let goodsManual = false;
+let goodsAutoFilled = false;
 function fillGoods(name: string | null | undefined) {
-  if (goodsEdited.value) return;
   const next = (name || "").trim();
-  if (o && !serialChanged()) {
-    if (o.goodsName) {
-      if (form.goodsName === auto.goodsName) form.goodsName = o.goodsName;
-      return;
+  if (next) {
+    if (!goodsManual && (form.goodsName.trim() === "" || goodsAutoFilled)) {
+      form.goodsName = next;
+      goodsAutoFilled = true;
     }
+  } else if (goodsAutoFilled) {
+    form.goodsName = "";
+    goodsAutoFilled = false;
   }
-  if (!next) return;
-  form.goodsName = next;
-  auto.goodsName = next;
+}
+function onGoodsInput() {
+  goodsAutoFilled = false;
+  goodsManual = true;
 }
 function typeCustomer(name: string) {
   form.customerName = name;
@@ -104,25 +106,50 @@ function pickCustomer(c: CustomerOption) {
 
 /* 机器号：原始输入原样查货品和历史，后端会统一格式后保存 */
 const serial = ref<SerialInfo | null>(null);
+const serialLookupFailed = ref(false);
 let resolvedFor = "";
 let timer = 0;
 let sequence = 0;
-async function fetchSerial(raw: string): Promise<SerialInfo | null> {
-  try {
-    return await serviceOrderApi.serialInfo(raw);
-  } catch {
-    return null;
-  }
+let lookupSession = 0;
+let disposed = false;
+let acknowledgedOpenKey = "";
+let acknowledgedFailureRaw = "";
+let inFlightSerialPromise: Promise<SerialInfo> | null = null;
+let inFlightSerialRaw = "";
+
+function openOrdersKey(openOrders: SerialInfo["openOrders"]) {
+  return openOrders
+    .map(x => x.id)
+    .sort((a, b) => a - b)
+    .join(",");
 }
-let pending: { raw: string; promise: Promise<SerialInfo | null> } | null = null;
-function requestSerial(raw: string) {
-  if (pending?.raw === raw) return pending.promise;
-  const promise = fetchSerial(raw);
-  pending = { raw, promise };
-  promise.finally(() => {
-    if (pending?.promise === promise) pending = null;
-  });
+function requestSerial(raw: string): Promise<SerialInfo> {
+  if (inFlightSerialPromise && inFlightSerialRaw === raw) return inFlightSerialPromise;
+  const promise = serviceOrderApi.serialInfo(raw);
+  inFlightSerialPromise = promise;
+  inFlightSerialRaw = raw;
+  const clear = () => {
+    if (inFlightSerialPromise === promise) {
+      inFlightSerialPromise = null;
+      inFlightSerialRaw = "";
+    }
+  };
+  promise.then(clear, clear);
   return promise;
+}
+function applySerialResult(raw: string, info: SerialInfo) {
+  serial.value = info;
+  resolvedFor = raw;
+  serialLookupFailed.value = false;
+  acknowledgedFailureRaw = "";
+  acknowledgedOpenKey = info.openOrders.length ? openOrdersKey(info.openOrders) : "";
+  fillGoods(info.goodsName);
+}
+function markLookupFailed() {
+  serial.value = null;
+  resolvedFor = "";
+  serialLookupFailed.value = true;
+  acknowledgedOpenKey = "";
 }
 async function lookupSerial() {
   const raw = form.serialCode.trim();
@@ -130,54 +157,90 @@ async function lookupSerial() {
   if (!raw) {
     serial.value = null;
     resolvedFor = "";
+    serialLookupFailed.value = false;
+    acknowledgedOpenKey = "";
     return;
   }
-  const info = await requestSerial(raw);
-  if (mine !== sequence) return;
-  if (info) {
-    serial.value = info;
-    resolvedFor = raw;
-    fillGoods(info.goodsName);
-  } else {
-    serial.value = null;
-    resolvedFor = "";
+  let info: SerialInfo;
+  try {
+    info = await requestSerial(raw);
+  } catch {
+    if (mine !== sequence || disposed) return;
+    markLookupFailed();
+    return;
   }
+  if (mine !== sequence || disposed) return;
+  applySerialResult(raw, info);
 }
 function lookupNow() {
   clearTimeout(timer);
   lookupSerial();
 }
+function retrySerialLookup() {
+  acknowledgedFailureRaw = "";
+  lookupNow();
+}
 watch(
   () => form.serialCode,
   () => {
+    lookupSession++;
+    sequence++;
+    acknowledgedOpenKey = "";
+    acknowledgedFailureRaw = "";
+    serialLookupFailed.value = false;
     clearTimeout(timer);
     timer = window.setTimeout(lookupSerial, 300);
   }
 );
 if (form.serialCode) lookupSerial();
-onBeforeUnmount(() => clearTimeout(timer));
-/* 新建时先等机器号查重结果，首次看到重复未关闭工单先提示，再点一次才提交 */
+function closeDrawer() {
+  disposed = true;
+  lookupSession++;
+  clearTimeout(timer);
+  emit("close");
+}
+onUnmounted(() => {
+  disposed = true;
+  lookupSession++;
+  clearTimeout(timer);
+});
+/* 新建时先等机器号查重结果：查重失败或看到新的未关闭工单先提示，确认后再点一次才提交 */
 async function checkSerialBeforeCreate(): Promise<boolean> {
   const raw = form.serialCode.trim();
   if (!raw) return true;
-  const wasResolved = resolvedFor === raw && !!serial.value;
-  let info: SerialInfo | null = wasResolved ? serial.value : null;
-  if (!info) {
-    clearTimeout(timer);
-    sequence++;
-    const got = await requestSerial(raw);
-    if (form.serialCode.trim() !== raw) return false;
-    if (got) {
-      serial.value = got;
-      resolvedFor = raw;
-      fillGoods(got.goodsName);
-    } else {
-      serial.value = null;
-      resolvedFor = "";
+  const acknowledgedBeforeClick = acknowledgedOpenKey;
+  let info: SerialInfo | null = null;
+  let failed = false;
+  if (inFlightSerialPromise && inFlightSerialRaw === raw) {
+    /* 正在刷新的查重结果必须等，不能用旧缓存绕过 */
+    try {
+      info = await inFlightSerialPromise;
+    } catch {
+      failed = true;
     }
-    info = got;
+  } else if (resolvedFor === raw && serial.value && !serialLookupFailed.value) {
+    info = serial.value;
+  } else {
+    clearTimeout(timer);
+    const mine = ++sequence;
+    try {
+      info = await requestSerial(raw);
+    } catch {
+      failed = true;
+    }
+    if (mine !== sequence) return false;
   }
-  return !(info && info.openOrders.length > 0 && !wasResolved);
+  if (disposed || form.serialCode.trim() !== raw) return false;
+  if (failed) {
+    markLookupFailed();
+    if (acknowledgedFailureRaw === raw) return true;
+    acknowledgedFailureRaw = raw;
+    return false;
+  }
+  if (!info) return true;
+  applySerialResult(raw, info);
+  const key = info.openOrders.length ? openOrdersKey(info.openOrders) : "";
+  return !key || key === acknowledgedBeforeClick;
 }
 
 /* 修改时后端把本单也算进次数，提示里去掉 */
@@ -208,32 +271,42 @@ function focusError() {
 
 async function submit(assign = false) {
   if (busy.value) return;
-  if (!validate()) return focusError();
+  const mySession = lookupSession;
   busy.value = true;
   try {
-    if (!o && !(await checkSerialBeforeCreate())) return;
+    if (!o) {
+      const canCreate = await checkSerialBeforeCreate();
+      if (disposed || mySession !== lookupSession) return;
+      if (!validate()) return focusError();
+      if (!canCreate) return;
+    } else if (!validate()) {
+      return focusError();
+    }
     const body: OrderForm = { ...form, serialCode: form.serialCode.trim() };
     if (o) {
       const result = await serviceOrderApi.updateInfo(body);
+      if (disposed || mySession !== lookupSession) return;
       sent.value = true;
       if ("unchanged" in result) {
         toast("没有改动", "info");
-        emit("close");
+        closeDrawer();
       } else {
         toast("基本信息已保存");
         emit("saved", result);
       }
     } else {
       const detail = await serviceOrderApi.create(body);
+      if (disposed || mySession !== lookupSession) return;
       sent.value = true;
       toast(`工单 ${detail.order.code} 已创建`);
       emit("created", detail, assign);
     }
   } catch (e) {
+    if (disposed || mySession !== lookupSession) return;
     errors.form = errorText(e);
     focusError();
   } finally {
-    busy.value = false;
+    if (!disposed) busy.value = false;
   }
 }
 
@@ -253,7 +326,7 @@ function onPaste(e: ClipboardEvent) {
     :title="o ? `修改基本信息 ${o.code}` : '新建工单'"
     kind="drawer"
     :dirty="isDirty"
-    @close="emit('close')"
+    @close="closeDrawer"
     @paste="onPaste">
     <form ref="root" class="form" novalidate @submit.prevent="submit()">
       <fieldset class="group">
@@ -299,11 +372,22 @@ function onPaste(e: ClipboardEvent) {
               type="text"
               autocomplete="off"
               :disabled="!!serial?.serialProductId"
-              @input="goodsEdited = true" />
+              @input="onGoodsInput" />
           </div>
         </div>
         <div data-testid="serial-hint" aria-live="polite">
-          <div v-if="history" class="serial-box" :class="{ 'no-open': !history.open.length }">
+          <div v-if="serialLookupFailed" class="serial-box no-open" role="alert">
+            <div class="serial-head">
+              <span class="serial-ico"><ServiceIcon name="triangle-alert" :size="14" /></span>
+              <b>机器号查重失败，请重试或再次点击继续创建</b>
+            </div>
+            <div class="serial-retry">
+              <button type="button" class="btn sm" data-testid="retry-serial" @click="retrySerialLookup">
+                重试查重
+              </button>
+            </div>
+          </div>
+          <div v-else-if="history" class="serial-box" :class="{ 'no-open': !history.open.length }">
             <div class="serial-head">
               <span class="serial-ico"><ServiceIcon name="history" :size="14" /></span>
               <b>

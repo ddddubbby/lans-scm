@@ -34,6 +34,7 @@ public interface UserMapper extends BaseMapper<User> {
             + "INNER JOIN menu_role mr ON mr.role_id = r.id "
             + "INNER JOIN menu m ON m.id = mr.menu_id AND m.name = #{menuName} AND m.deleteStatus = 0 "
             + "WHERE u.enterpriseId = #{enterpriseId} AND u.deleteStatus = 0 AND u.enabled = 1 "
+            + "AND (ur.enterpriseId = #{enterpriseId} OR ur.enterpriseId IS NULL) "
             + "<if test='keyword != null and keyword != \"\"'>"
             + "AND (u.nickname LIKE CONCAT('%', #{keyword}, '%') OR u.username LIKE CONCAT('%', #{keyword}, '%')) "
             + "</if>"

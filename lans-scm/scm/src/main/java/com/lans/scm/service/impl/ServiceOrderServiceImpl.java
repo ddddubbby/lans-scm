@@ -74,12 +74,25 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
         ServiceOrder before = transition.before();
         ServiceOrder after = transition.after();
         applyInfo(after, form, actor);
-        // 机器号没变就保留原来匹配到的货品,避免生产库里后来出现同号时被清掉
+        // 机器号没变就保留原来匹配到的货品,避免生产库里后来出现同号时被清掉;
+        // 之前没关联到货品档案的,保存时再按统一后的机器号补一次关联
         if (!Objects.equals(before.getSerialCode(), after.getSerialCode())) {
             resolveSerial(after, form, actor);
         } else if (before.getSerialProductId() == null) {
-            after.setGoodsName(ServiceText.optional(form.goodsName(), "货品名称", 255));
+            String goodsName = ServiceText.optional(form.goodsName(), "货品名称", 255);
+            after.setGoodsName(goodsName);
+            if (StrUtil.isNotBlank(form.serialCode()) && after.getSerialCode() != null) {
+                TaskSerialProduct product = serialLookup.findUnique(form.serialCode(), after.getSerialCode(),
+                        actor.enterpriseId());
+                if (product != null) {
+                    after.setSerialProductId(product.getId());
+                    if (StrUtil.isBlank(goodsName)) {
+                        after.setGoodsName(product.getGoodsName());
+                    }
+                }
+            }
         }
+        boolean serialLinked = before.getSerialProductId() == null && after.getSerialProductId() != null;
 
         ServiceFieldDiff diff = new ServiceFieldDiff()
                 .add("客户", before.getCustomerName(), after.getCustomerName())
@@ -90,7 +103,7 @@ public class ServiceOrderServiceImpl implements ServiceOrderService {
                 .add("货品", before.getGoodsName(), after.getGoodsName())
                 .add("服务类型", before.getServiceType().label, after.getServiceType().label)
                 .add("问题", before.getProblem(), after.getProblem());
-        if (diff.isEmpty()) {
+        if (diff.isEmpty() && !serialLinked) {
             return false;
         }
         transitions.commit(transition);

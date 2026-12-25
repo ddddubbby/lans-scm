@@ -8,7 +8,6 @@ import {
   errorText,
   isForbidden,
   serviceOrderApi,
-  serviceReportApi,
   type DrillKey,
   type ListScope,
   type ListSort,
@@ -21,7 +20,11 @@ import { listState, loadListState, type ViewId } from "../utils/listState";
 import { scroller } from "../utils/scroll";
 import { useMedia } from "../utils/useMedia";
 
-const props = defineProps<{ drill?: DrillKey | null; month?: string | null; drillIds?: string | null }>();
+const props = defineProps<{
+  drill?: DrillKey | null;
+  drillMonth?: string | null;
+  drillLabel?: string | null;
+}>();
 const emit = defineEmits<{ create: []; denied: [] }>();
 const router = useRouter();
 const uid = useUserStoreHook().uid;
@@ -81,62 +84,28 @@ function searchParams() {
   return /^fw\d+$/i.test(q) ? { code: q.toUpperCase() } : { customer: q };
 }
 
-/* 报表下钻：优先用报表页带来的编号，没有时向报表接口要一次 */
-const parseIds = (text: string) =>
-  text
-    .split(",")
-    .map(s => Number(s.trim()))
-    .filter(n => Number.isInteger(n) && n > 0);
-let idCache: { key: string; ids: number[] } | null = null;
-async function loadDrillIds(): Promise<number[]> {
-  if (props.drillIds !== null && props.drillIds !== undefined) return parseIds(props.drillIds);
-  const key = `${props.drill}:${props.month || ""}`;
-  if (idCache?.key === key) return idCache.ids;
-  const report = await serviceReportApi.monthly(props.month || "");
-  const ids = report.drillOrderIds[props.drill] || [];
-  idCache = { key, ids };
-  return ids;
-}
+/* 报表下钻：把月份和指标交给后端现算并分页，不再把工单编号塞进地址 */
+const drillMonth = computed(() => (props.drill && props.drillMonth ? props.drillMonth : undefined));
+const drillMetric = computed(() => (props.drill && props.drillMonth ? props.drill : undefined));
 let sequence = 0;
 async function load() {
   const mySequence = ++sequence;
   loading.value = true;
   failed.value = "";
   try {
-    let nextRows: ServiceOrder[];
-    let nextTotal: number;
-    if (props.drill) {
-      const ids = await loadDrillIds();
-      if (!ids.length) {
-        nextRows = [];
-        nextTotal = 0;
-      } else {
-        const page = await serviceOrderApi.page({
-          scope: view.value.scope,
-          ids: ids.join(","),
-          serviceType: listState.type,
-          serialCode: normSerial(listState.serial),
-          ...searchParams(),
-          sort: listState.sort,
-          currentPage: listState.page,
-          pageSize: PAGE_SIZE
-        });
-        nextRows = page.records;
-        nextTotal = page.total;
-      }
-    } else {
-      const page = await serviceOrderApi.page({
-        scope: view.value.scope,
-        serviceType: listState.type,
-        serialCode: normSerial(listState.serial),
-        ...searchParams(),
-        sort: listState.sort,
-        currentPage: listState.page,
-        pageSize: PAGE_SIZE
-      });
-      nextRows = page.records;
-      nextTotal = page.total;
-    }
+    const page = await serviceOrderApi.page({
+      scope: view.value.scope,
+      reportMonth: drillMonth.value,
+      reportMetric: drillMetric.value,
+      serviceType: listState.type,
+      serialCode: normSerial(listState.serial),
+      ...searchParams(),
+      sort: listState.sort,
+      currentPage: listState.page,
+      pageSize: PAGE_SIZE
+    });
+    const nextRows = page.records;
+    const nextTotal = page.total;
     if (mySequence !== sequence) return;
     /* 删掉或关闭之后页码可能超出 */
     const last = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
@@ -346,11 +315,11 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="drill" class="drill">
-        <b class="num">{{ month }} {{ DRILL_NAME[drill] }}</b>
+        <b class="num">{{ drillMonth }} {{ drillLabel || DRILL_NAME[drill] }}</b>
         <button type="button" class="btn link" aria-label="清除报表筛选" @click="router.push('/servicedesk/order')">
           清除
         </button>
-        <router-link :to="{ path: '/servicedesk/report', query: { month } }">返回统计报表</router-link>
+        <router-link :to="{ path: '/servicedesk/report', query: { month: drillMonth } }">返回统计报表</router-link>
       </div>
 
       <p class="sr" role="status">{{ loaded && !loading ? `${total} 张工单` : "" }}</p>

@@ -147,6 +147,8 @@ export interface OrderPageQuery {
   serialCode?: string;
   code?: string;
   ids?: string;
+  reportMonth?: string;
+  reportMetric?: DrillKey | "";
   startDate?: string;
   endDate?: string;
   sort?: ListSort;

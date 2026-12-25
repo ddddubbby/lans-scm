@@ -36,10 +36,14 @@ public class ServiceReportServiceImpl implements ServiceReportService {
     @Transactional(readOnly = true)
     public MonthlyReport monthly(String month) {
         ServiceActor actor = guard.require(ServiceMenu.REPORT);
-        YearMonth yearMonth = parse(month);
+        return computeMonthly(actor.enterpriseId(), parse(month));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MonthlyReport computeMonthly(int enterpriseId, YearMonth yearMonth) {
         LocalDateTime start = yearMonth.atDay(1).atStartOfDay();
         LocalDateTime end = yearMonth.plusMonths(1).atDay(1).atStartOfDay();
-        int enterpriseId = actor.enterpriseId();
 
         List<ServiceOrder> monthOrders = orderMapper.selectList(new LambdaQueryWrapper<ServiceOrder>()
                 .eq(ServiceOrder::getEnterpriseId, enterpriseId)

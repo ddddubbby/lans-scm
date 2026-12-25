@@ -56,7 +56,7 @@ public class ServicePermissionGuard {
         if (live.isEmpty()) {
             return Optional.empty();
         }
-        List<Role> roles = liveRoles(session.getId());
+        List<Role> roles = liveRoles(session.getId(), live.get().getEnterpriseId());
         if (!hasMenuBinding(roles, anyOf)) {
             return Optional.empty();
         }
@@ -73,7 +73,7 @@ public class ServicePermissionGuard {
         if (live.isEmpty()) {
             return false;
         }
-        return hasMenuBinding(liveRoles(session.getId()), anyOf);
+        return hasMenuBinding(liveRoles(session.getId(), live.get().getEnterpriseId()), anyOf);
     }
 
     /**当前登录用户是否拥有管理角色,同样以库里的在职状态和未删除角色为准*/
@@ -86,7 +86,7 @@ public class ServicePermissionGuard {
         if (live.isEmpty()) {
             return false;
         }
-        return isAdminRole(liveRoles(session.getId()));
+        return isAdminRole(liveRoles(session.getId(), live.get().getEnterpriseId()));
     }
 
     /**供服务端校验其他员工(如工单接手人)是否真的拥有某个菜单权限*/
@@ -98,7 +98,7 @@ public class ServicePermissionGuard {
         if (live.isEmpty()) {
             return false;
         }
-        return hasMenuBinding(liveRoles(userId), menu);
+        return hasMenuBinding(liveRoles(userId, enterpriseId), menu);
     }
 
     private Optional<User> liveUser(Integer userId, Integer enterpriseId) {
@@ -112,11 +112,11 @@ public class ServicePermissionGuard {
         return user != null && user.isEnabled() ? Optional.of(user) : Optional.empty();
     }
 
-    private List<Role> liveRoles(Integer userId) {
-        if (userId == null) {
+    private List<Role> liveRoles(Integer userId, Integer enterpriseId) {
+        if (userId == null || enterpriseId == null) {
             return List.of();
         }
-        List<Role> roles = roleMapper.selectActiveRolesByUserId(userId);
+        List<Role> roles = roleMapper.selectActiveRolesByUserId(userId, enterpriseId);
         return roles == null ? List.of() : roles;
     }
 

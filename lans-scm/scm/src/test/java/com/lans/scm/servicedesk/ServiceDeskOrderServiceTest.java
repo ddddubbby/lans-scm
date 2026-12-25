@@ -220,6 +220,78 @@ class ServiceDeskOrderServiceTest {
         verify(transitions).commit(transition);
     }
 
+    private static OrderForm infoForm(long id, String serialCode, String goodsName) {
+        return new OrderForm(id, 0, null, "客户", "张伟", "13957100001", serialCode, goodsName,
+                ServiceType.REPAIR, "问题", null);
+    }
+
+    private static ServiceOrder infoOrder(long id, String serialCode, String goodsName, Long serialProductId) {
+        ServiceOrder order = order(id, 1001, null);
+        order.setVersion(0);
+        order.setSerialCode(serialCode);
+        order.setGoodsName(goodsName);
+        order.setSerialProductId(serialProductId);
+        order.setCustomerName("客户");
+        order.setLinkman("张伟");
+        order.setLinkphone("13957100001");
+        order.setServiceType(ServiceType.REPAIR);
+        order.setProblem("问题");
+        return order;
+    }
+
+    private ServiceOrderTransitions.Transition arrangeUpdateInfo(ServiceOrder before, OrderForm request) {
+        ServiceOrderTransitions.Transition transition = new ServiceOrderTransitions.Transition(
+                ServiceAction.UPDATE_INFO, ACTOR, before, copy(before));
+        when(transitions.begin(eq(ServiceAction.UPDATE_INFO), eq(request), eq(ACTOR), isNull())).thenReturn(transition);
+        return transition;
+    }
+
+    @Test
+    void updateInfoRelinksNullSerialProductWhenNormalizedSerialUnchanged() {
+        ServiceOrder before = infoOrder(1L, "SN240888", "手填货品", null);
+        OrderForm request = infoForm(1L, "sn 240888", "手填货品");
+        ServiceOrderTransitions.Transition transition = arrangeUpdateInfo(before, request);
+        TaskSerialProduct product = new TaskSerialProduct();
+        product.setId(8102L);
+        product.setGoodsName("TCS-150 工业台秤");
+        when(serialLookup.findUnique("sn 240888", "SN240888", 9001)).thenReturn(product);
+
+        assertTrue(service.updateInfo(request), "补上货品档案关联应算真实改动并持久化");
+        assertEquals(8102L, transition.after().getSerialProductId());
+        assertEquals("手填货品", transition.after().getGoodsName(), "已有货品名称不被覆盖");
+        verify(transitions).commit(transition);
+        verify(transitions).addRecord(eq(transition), anyString());
+    }
+
+    @Test
+    void updateInfoFillsBlankGoodsNameWhenRelinkingNullSerialProduct() {
+        ServiceOrder before = infoOrder(1L, "SN240888", null, null);
+        OrderForm request = infoForm(1L, "sn 240888", "");
+        ServiceOrderTransitions.Transition transition = arrangeUpdateInfo(before, request);
+        TaskSerialProduct product = new TaskSerialProduct();
+        product.setId(8102L);
+        product.setGoodsName("TCS-150 工业台秤");
+        when(serialLookup.findUnique("sn 240888", "SN240888", 9001)).thenReturn(product);
+
+        assertTrue(service.updateInfo(request));
+        assertEquals(8102L, transition.after().getSerialProductId());
+        assertEquals("TCS-150 工业台秤", transition.after().getGoodsName());
+        verify(transitions).commit(transition);
+    }
+
+    @Test
+    void updateInfoKeepsExistingSerialProductWhenNormalizedSerialUnchanged() {
+        ServiceOrder before = infoOrder(1L, "SN240888", "原货品", 8102L);
+        OrderForm request = infoForm(1L, "sn 240888", "另一个货品");
+        ServiceOrderTransitions.Transition transition = arrangeUpdateInfo(before, request);
+
+        assertFalse(service.updateInfo(request));
+        assertEquals(8102L, transition.after().getSerialProductId());
+        assertEquals("原货品", transition.after().getGoodsName());
+        verify(serialLookup, never()).findUnique(any(), any(), anyInt());
+        verify(transitions, never()).commit(any());
+    }
+
     private static OrderForm form(Integer customerId) {
         return new OrderForm(null, null, customerId, "手填客户", null, null, null, null,
                 ServiceType.REPAIR, "问题", null);

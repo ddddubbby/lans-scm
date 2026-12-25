@@ -41,9 +41,19 @@ function pickMonth(e: Event) {
 
 const hours = (h: number | null) => (h === null || h === undefined ? "—" : String(Math.round(h * 10) / 10));
 const pct = (n: number) => Number(n).toFixed(1);
+const DRILL_NAME: Record<DrillKey, string> = {
+  total: "总起数",
+  unclosed: "未关闭",
+  quality: "质量",
+  training: "培训",
+  calibration: "需要校准",
+  repair: "需要维修",
+  parts: "卖出配件",
+  repairTime: "维修时间"
+};
 const drill = (key: DrillKey) => ({
   path: "/servicedesk/order",
-  query: { drill: key, month, ids: (report.value?.drillOrderIds[key] || []).join(",") }
+  query: { drillMonth: month, drillMetric: key, drillLabel: DRILL_NAME[key] }
 });
 
 const rows = computed(() => {

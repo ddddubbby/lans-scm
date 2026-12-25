@@ -6,9 +6,11 @@ import com.lans.scm.bean.ServiceOrder;
 import com.lans.scm.bean.User;
 import com.lans.scm.mapper.*;
 import com.lans.scm.service.ServiceOrderDocService;
+import com.lans.scm.service.ServiceReportService;
 import com.lans.scm.service.impl.ServiceOrderQueryServiceImpl;
 import com.lans.scm.service.impl.ServiceOrderTransitions;
 import com.lans.scm.service.impl.ServiceSerialLookup;
+import com.lans.scm.servicedesk.dto.MonthlyReport;
 import com.lans.scm.servicedesk.dto.OrderPageQuery;
 import com.lans.scm.servicedesk.dto.UserOption;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,8 +19,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.YearMonth;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -34,6 +38,7 @@ class ServiceDeskOrderQueryTest {
     private ServicePermissionGuard guard;
     private ServiceOrderMapper orderMapper;
     private UserMapper userMapper;
+    private ServiceReportService reportService;
     private ServiceOrderQueryServiceImpl service;
 
     @BeforeAll
@@ -46,6 +51,7 @@ class ServiceDeskOrderQueryTest {
         guard = mock(ServicePermissionGuard.class);
         orderMapper = mock(ServiceOrderMapper.class);
         userMapper = mock(UserMapper.class);
+        reportService = mock(ServiceReportService.class);
 
         service = new ServiceOrderQueryServiceImpl();
         ReflectionTestUtils.setField(service, "guard", guard);
@@ -56,6 +62,7 @@ class ServiceDeskOrderQueryTest {
         ReflectionTestUtils.setField(service, "recordMapper", mock(ServiceRecordMapper.class));
         ReflectionTestUtils.setField(service, "userMapper", userMapper);
         ReflectionTestUtils.setField(service, "customerMapper", mock(CustomerMapper.class));
+        ReflectionTestUtils.setField(service, "reportService", reportService);
 
         when(guard.require(ServiceMenu.ORDER)).thenReturn(ACTOR);
         doAnswer(inv -> inv.getArgument(0)).when(orderMapper).selectPage(any(Page.class), any(QueryWrapper.class));
@@ -103,6 +110,70 @@ class ServiceDeskOrderQueryTest {
         query.setIds("   ");
         QueryWrapper<ServiceOrder> wrapper = pageWrapper(query);
         assertFalse(wrapper.getSqlSegment().contains("id IN"), wrapper.getSqlSegment());
+    }
+
+    @Test
+    void reportDrillPaginatesOverTwoHundredIdsWithoutCreateTimeCap() {
+        List<Long> ids = IntStream.rangeClosed(1, 201).mapToObj(Long::valueOf).toList();
+        MonthlyReport report = new MonthlyReport();
+        report.setDrillOrderIds(Map.of("total", ids));
+        when(reportService.computeMonthly(9001, YearMonth.of(2026, 12))).thenReturn(report);
+
+        OrderPageQuery query = new OrderPageQuery();
+        query.setReportMonth("2026-12");
+        query.setReportMetric("total");
+        query.setCurrentPage(11);
+        query.setPageSize(20);
+        service.page(query);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Page<ServiceOrder>> pageCaptor = ArgumentCaptor.forClass(Page.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<QueryWrapper<ServiceOrder>> wrapperCaptor = ArgumentCaptor.forClass(QueryWrapper.class);
+        verify(orderMapper).selectPage(pageCaptor.capture(), wrapperCaptor.capture());
+        assertEquals(11, pageCaptor.getValue().getCurrent());
+        assertEquals(20, pageCaptor.getValue().getSize());
+        String sql = wrapperCaptor.getValue().getSqlSegment();
+        assertTrue(sql.contains("id IN"), sql);
+        assertFalse(sql.contains("createTime"), "服务端下钻不应带创建时间条件: " + sql);
+        Collection<Object> values = wrapperCaptor.getValue().getParamNameValuePairs().values();
+        assertTrue(values.containsAll(ids), "201 个下钻工单编号应全部参与过滤");
+        verify(reportService).computeMonthly(9001, YearMonth.of(2026, 12));
+    }
+
+    @Test
+    void reportDrillWithNoMatchingOrdersReturnsEmptyPageWithoutQuerying() {
+        MonthlyReport report = new MonthlyReport();
+        report.setDrillOrderIds(Map.of("parts", List.of()));
+        when(reportService.computeMonthly(9001, YearMonth.of(2026, 12))).thenReturn(report);
+
+        OrderPageQuery query = new OrderPageQuery();
+        query.setReportMonth("2026-12");
+        query.setReportMetric("parts");
+        Page<ServiceOrder> page = service.page(query);
+
+        assertEquals(0, page.getTotal());
+        assertTrue(page.getRecords().isEmpty());
+        verify(orderMapper, never()).selectPage(any(Page.class), any(QueryWrapper.class));
+    }
+
+    @Test
+    void reportDrillRejectsMissingOrInvalidMonthAndMetric() {
+        List<String[]> malformed = List.of(
+                new String[]{"2026-12", null},
+                new String[]{null, "total"},
+                new String[]{"2026-13", "total"},
+                new String[]{"2026-1", "total"},
+                new String[]{"2026-12", "unknown"});
+        for (String[] pair : malformed) {
+            OrderPageQuery query = new OrderPageQuery();
+            query.setReportMonth(pair[0]);
+            query.setReportMetric(pair[1]);
+            ServiceDomainException ex = assertThrows(ServiceDomainException.class, () -> service.page(query));
+            assertEquals("请求参数格式不正确", ex.getMessage(), String.join("/", pair[0], pair[1]));
+        }
+        verifyNoInteractions(reportService);
+        verify(orderMapper, never()).selectPage(any(Page.class), any(QueryWrapper.class));
     }
 
     @Test
