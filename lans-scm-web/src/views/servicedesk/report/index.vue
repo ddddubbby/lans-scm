@@ -8,14 +8,7 @@ import SdTip from "../components/SdTip.vue";
 import SdFeedback from "../components/SdFeedback.vue";
 import PageState from "../components/PageState.vue";
 import AccessDenied from "../components/AccessDenied.vue";
-import {
-  errorText,
-  isForbidden,
-  serviceOrderApi,
-  serviceReportApi,
-  type DrillKey,
-  type MonthlyReport
-} from "@/api/servicedesk";
+import { errorText, isForbidden, serviceReportApi, type DrillKey, type MonthlyReport } from "@/api/servicedesk";
 import { dateTime, todayText } from "../utils/domain";
 
 defineOptions({ name: "ServiceReport" });
@@ -29,32 +22,15 @@ const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(queryMonth) ? queryMonth : current;
 const report = ref<MonthlyReport | null>(null);
 const denied = ref(false);
 const failed = ref("");
-/* 明细接口不带责任人，按工单取一次 */
-const owners = ref<Record<number, string>>({});
 
 async function load() {
   failed.value = "";
   report.value = null;
   try {
     report.value = await serviceReportApi.monthly(month);
-    loadOwners();
   } catch (e) {
     if (isForbidden(e)) denied.value = true;
     else failed.value = errorText(e);
-  }
-}
-async function loadOwners() {
-  const ids = [...new Set(report.value.repairDetails.map(r => r.orderId))];
-  for (let i = 0; i < ids.length; i += 8) {
-    await Promise.all(
-      ids.slice(i, i + 8).map(async id => {
-        try {
-          owners.value[id] = (await serviceOrderApi.detail(id)).order.assigneeName;
-        } catch {
-          owners.value[id] = "–";
-        }
-      })
-    );
   }
 }
 function pickMonth(e: Event) {
@@ -65,7 +41,10 @@ function pickMonth(e: Event) {
 
 const hours = (h: number | null) => (h === null || h === undefined ? "—" : String(Math.round(h * 10) / 10));
 const pct = (n: number) => Number(n).toFixed(1);
-const drill = (key: DrillKey) => ({ path: "/servicedesk/order", query: { drill: key, month } });
+const drill = (key: DrillKey) => ({
+  path: "/servicedesk/order",
+  query: { drill: key, month, ids: (report.value?.drillOrderIds[key] || []).join(",") }
+});
 
 const rows = computed(() => {
   const r = report.value;
@@ -220,7 +199,7 @@ onMounted(load);
                   <span v-if="x.round > 1" class="hint">第 {{ x.round }} 轮</span>
                 </td>
                 <td data-k="客户">{{ x.customerName }}</td>
-                <td data-k="责任人">{{ owners[x.orderId] }}</td>
+                <td data-k="责任人">{{ x.assigneeName || "–" }}</td>
                 <td data-k="签收时间" class="num">{{ dateTime(x.receivedTime) }}</td>
                 <td data-k="修好时间" class="num">{{ dateTime(x.repairedTime) }}</td>
                 <td data-k="维修时长" class="right">

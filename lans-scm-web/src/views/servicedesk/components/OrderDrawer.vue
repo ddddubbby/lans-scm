@@ -62,12 +62,29 @@ for (const [field, key] of [
 const busy = ref(false);
 const root = ref<HTMLElement>();
 
-/* 只覆盖自动带出的联系人、电话、货品，手填的不动 */
+/* 只覆盖自动带出的联系人、电话，手填的不动 */
 const auto = { linkman: "", linkphone: "", goodsName: "" };
-function fill(key: "linkman" | "linkphone" | "goodsName", value: string) {
+function fill(key: "linkman" | "linkphone", value: string) {
   if (form[key] && form[key] !== auto[key]) return;
   form[key] = value;
   auto[key] = value;
+}
+/* 货品：已有或手填的不动，匹配不到时也不清空 */
+const initialSerial = o?.serialCode || "";
+const goodsEdited = ref(false);
+const serialChanged = () => !o || normSerial(form.serialCode) !== normSerial(initialSerial);
+function fillGoods(name: string | null | undefined) {
+  if (goodsEdited.value) return;
+  const next = (name || "").trim();
+  if (o && !serialChanged()) {
+    if (o.goodsName) {
+      if (form.goodsName === auto.goodsName) form.goodsName = o.goodsName;
+      return;
+    }
+  }
+  if (!next) return;
+  form.goodsName = next;
+  auto.goodsName = next;
 }
 function typeCustomer(name: string) {
   form.customerName = name;
@@ -85,26 +102,50 @@ function pickCustomer(c: CustomerOption) {
   delete errors.customer;
 }
 
-/* 机器号：查货品和这台机器的历史 */
+/* 机器号：原始输入原样查货品和历史，后端会统一格式后保存 */
 const serial = ref<SerialInfo | null>(null);
+let resolvedFor = "";
 let timer = 0;
 let sequence = 0;
+async function fetchSerial(raw: string): Promise<SerialInfo | null> {
+  try {
+    return await serviceOrderApi.serialInfo(raw);
+  } catch {
+    return null;
+  }
+}
+let pending: { raw: string; promise: Promise<SerialInfo | null> } | null = null;
+function requestSerial(raw: string) {
+  if (pending?.raw === raw) return pending.promise;
+  const promise = fetchSerial(raw);
+  pending = { raw, promise };
+  promise.finally(() => {
+    if (pending?.promise === promise) pending = null;
+  });
+  return promise;
+}
 async function lookupSerial() {
-  const code = normSerial(form.serialCode);
+  const raw = form.serialCode.trim();
   const mine = ++sequence;
-  if (!code) {
+  if (!raw) {
     serial.value = null;
-    fill("goodsName", "");
+    resolvedFor = "";
     return;
   }
-  try {
-    const info = await serviceOrderApi.serialInfo(code);
-    if (mine !== sequence) return;
+  const info = await requestSerial(raw);
+  if (mine !== sequence) return;
+  if (info) {
     serial.value = info;
-    fill("goodsName", info.goodsName || "");
-  } catch {
-    if (mine === sequence) serial.value = null;
+    resolvedFor = raw;
+    fillGoods(info.goodsName);
+  } else {
+    serial.value = null;
+    resolvedFor = "";
   }
+}
+function lookupNow() {
+  clearTimeout(timer);
+  lookupSerial();
 }
 watch(
   () => form.serialCode,
@@ -113,11 +154,31 @@ watch(
     timer = window.setTimeout(lookupSerial, 300);
   }
 );
-if (form.serialCode) {
-  auto.goodsName = form.goodsName;
-  lookupSerial();
-}
+if (form.serialCode) lookupSerial();
 onBeforeUnmount(() => clearTimeout(timer));
+/* 新建时先等机器号查重结果，首次看到重复未关闭工单先提示，再点一次才提交 */
+async function checkSerialBeforeCreate(): Promise<boolean> {
+  const raw = form.serialCode.trim();
+  if (!raw) return true;
+  const wasResolved = resolvedFor === raw && !!serial.value;
+  let info: SerialInfo | null = wasResolved ? serial.value : null;
+  if (!info) {
+    clearTimeout(timer);
+    sequence++;
+    const got = await requestSerial(raw);
+    if (form.serialCode.trim() !== raw) return false;
+    if (got) {
+      serial.value = got;
+      resolvedFor = raw;
+      fillGoods(got.goodsName);
+    } else {
+      serial.value = null;
+      resolvedFor = "";
+    }
+    info = got;
+  }
+  return !(info && info.openOrders.length > 0 && !wasResolved);
+}
 
 /* 修改时后端把本单也算进次数，提示里去掉 */
 const history = computed(() => {
@@ -149,8 +210,9 @@ async function submit(assign = false) {
   if (busy.value) return;
   if (!validate()) return focusError();
   busy.value = true;
-  const body: OrderForm = { ...form, serialCode: normSerial(form.serialCode) };
   try {
+    if (!o && !(await checkSerialBeforeCreate())) return;
+    const body: OrderForm = { ...form, serialCode: form.serialCode.trim() };
     if (o) {
       const result = await serviceOrderApi.updateInfo(body);
       sent.value = true;
@@ -227,7 +289,7 @@ function onPaste(e: ClipboardEvent) {
               class="num"
               data-testid="f-serial"
               autocomplete="off"
-              @change="form.serialCode = normSerial(form.serialCode)" />
+              @change="lookupNow" />
           </div>
           <div class="field">
             <label for="f-goods">货品</label>
@@ -236,7 +298,8 @@ function onPaste(e: ClipboardEvent) {
               v-model="form.goodsName"
               type="text"
               autocomplete="off"
-              :disabled="!!serial?.serialProductId" />
+              :disabled="!!serial?.serialProductId"
+              @input="goodsEdited = true" />
           </div>
         </div>
         <div data-testid="serial-hint" aria-live="polite">

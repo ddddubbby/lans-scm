@@ -141,11 +141,12 @@ export interface ViewCounts {
 }
 
 export interface OrderPageQuery {
-  scope: ListScope;
+  scope?: ListScope;
   serviceType?: ServiceType | "";
   customer?: string;
   serialCode?: string;
   code?: string;
+  ids?: string;
   startDate?: string;
   endDate?: string;
   sort?: ListSort;
@@ -265,6 +266,7 @@ export interface MonthlyReport {
     customerName: string;
     serialCode: string | null;
     goodsName: string | null;
+    assigneeName?: string | null;
     round: number;
     receivedTime: string;
     repairedTime: string;

@@ -16,28 +16,23 @@ import {
   type ViewCounts
 } from "@/api/servicedesk";
 import { useUserStoreHook } from "@/store/modules/user";
-import { TYPE_NAME, dateTime, mdOf, nextStep, normSerial, urgency, urgentClass } from "../utils/domain";
+import { TYPE_NAME, dateTime, mdOf, nextStep, normSerial, urgentClass } from "../utils/domain";
 import { listState, loadListState, type ViewId } from "../utils/listState";
 import { scroller } from "../utils/scroll";
 import { useMedia } from "../utils/useMedia";
 
-const props = defineProps<{ drill?: DrillKey | null; month?: string | null }>();
+const props = defineProps<{ drill?: DrillKey | null; month?: string | null; drillIds?: string | null }>();
 const emit = defineEmits<{ create: []; denied: [] }>();
 const router = useRouter();
 const uid = useUserStoreHook().uid;
 const PAGE_SIZE = 20;
 
-const VIEWS: { id: ViewId; name: string; scope: ListScope; test: (o: ServiceOrder) => boolean }[] = [
-  { id: "mine", name: "我的待办", scope: "MINE", test: o => o.status !== "CLOSED" && o.assigneeId === uid },
-  { id: "all", name: "全部", scope: "ALL", test: () => true },
-  { id: "overdue", name: "到期未寄", scope: "SHIP_OVERDUE", test: o => o.overdue },
-  {
-    id: "transit",
-    name: "返厂在途",
-    scope: "RETURN_TRANSIT",
-    test: o => o.status === "PROCESSING" && o.returnNode === "TRANSIT"
-  },
-  { id: "closed", name: "已关闭", scope: "CLOSED", test: o => o.status === "CLOSED" }
+const VIEWS: { id: ViewId; name: string; scope: ListScope }[] = [
+  { id: "mine", name: "我的待办", scope: "MINE" },
+  { id: "all", name: "全部", scope: "ALL" },
+  { id: "overdue", name: "到期未寄", scope: "SHIP_OVERDUE" },
+  { id: "transit", name: "返厂在途", scope: "RETURN_TRANSIT" },
+  { id: "closed", name: "已关闭", scope: "CLOSED" }
 ];
 const TAB_COUNT: ViewId[] = ["mine", "overdue", "transit"];
 const SORTS: Record<ListSort, string> = {
@@ -79,47 +74,29 @@ const filtered = computed(() => !!(listState.q.trim() || listState.serial.trim()
 const pages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 const mine = computed(() => listState.view === "mine");
 
-/* 后端按"工单号"和"客户名称"两个参数分开查；电话不支持 */
+/* 后端按"工单号"精确查；客户参数同时匹配客户名称、联系人和电话 */
 function searchParams() {
   const q = listState.q.trim();
   if (!q) return {};
-  return /^(fw)?\d+$/i.test(q) ? { code: q.toUpperCase() } : { customer: q };
+  return /^fw\d+$/i.test(q) ? { code: q.toUpperCase() } : { customer: q };
 }
 
-/* 报表下钻：后端没有按编号列表查询，按月末之前的工单翻页，凑齐这批编号 */
-let drillRows: { key: string; rows: ServiceOrder[] } | null = null;
-async function loadDrillRows() {
-  const key = `${props.drill}:${props.month}`;
-  if (drillRows?.key === key) return drillRows.rows;
-  const report = await serviceReportApi.monthly(props.month);
-  const wanted = new Set(report.drillOrderIds[props.drill] || []);
-  const found: ServiceOrder[] = [];
-  const [year, month] = props.month.split("-").map(Number);
-  const endDate = `${props.month}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
-  for (let currentPage = 1; wanted.size; currentPage++) {
-    const page = await serviceOrderApi.page({ scope: "ALL", endDate, sort: "code_desc", currentPage, pageSize: 100 });
-    for (const o of page.records) if (wanted.delete(o.id)) found.push(o);
-    if (currentPage >= page.pages || !page.records.length) break;
-  }
-  drillRows = { key, rows: found };
-  return found;
+/* 报表下钻：优先用报表页带来的编号，没有时向报表接口要一次 */
+const parseIds = (text: string) =>
+  text
+    .split(",")
+    .map(s => Number(s.trim()))
+    .filter(n => Number.isInteger(n) && n > 0);
+let idCache: { key: string; ids: number[] } | null = null;
+async function loadDrillIds(): Promise<number[]> {
+  if (props.drillIds !== null && props.drillIds !== undefined) return parseIds(props.drillIds);
+  const key = `${props.drill}:${props.month || ""}`;
+  if (idCache?.key === key) return idCache.ids;
+  const report = await serviceReportApi.monthly(props.month || "");
+  const ids = report.drillOrderIds[props.drill] || [];
+  idCache = { key, ids };
+  return ids;
 }
-function compare(a: ServiceOrder, b: ServiceOrder) {
-  const byTime = dateTime(a.updateTime).localeCompare(dateTime(b.updateTime));
-  switch (listState.sort) {
-    case "updated_desc":
-      return -byTime;
-    case "updated_asc":
-      return byTime;
-    case "code_desc":
-      return b.code.localeCompare(a.code);
-    case "code_asc":
-      return a.code.localeCompare(b.code);
-    default:
-      return urgency(a) - urgency(b) || byTime;
-  }
-}
-
 let sequence = 0;
 async function load() {
   const mySequence = ++sequence;
@@ -129,16 +106,24 @@ async function load() {
     let nextRows: ServiceOrder[];
     let nextTotal: number;
     if (props.drill) {
-      const q = listState.q.trim().toUpperCase();
-      const serial = normSerial(listState.serial);
-      const all = (await loadDrillRows())
-        .filter(view.value.test)
-        .filter(o => !q || o.code.includes(q) || o.customerName.toUpperCase().includes(q))
-        .filter(o => !serial || o.serialCode === serial)
-        .filter(o => !listState.type || o.serviceType === listState.type)
-        .sort(compare);
-      nextTotal = all.length;
-      nextRows = all.slice((listState.page - 1) * PAGE_SIZE, listState.page * PAGE_SIZE);
+      const ids = await loadDrillIds();
+      if (!ids.length) {
+        nextRows = [];
+        nextTotal = 0;
+      } else {
+        const page = await serviceOrderApi.page({
+          scope: view.value.scope,
+          ids: ids.join(","),
+          serviceType: listState.type,
+          serialCode: normSerial(listState.serial),
+          ...searchParams(),
+          sort: listState.sort,
+          currentPage: listState.page,
+          pageSize: PAGE_SIZE
+        });
+        nextRows = page.records;
+        nextTotal = page.total;
+      }
     } else {
       const page = await serviceOrderApi.page({
         scope: view.value.scope,
@@ -316,8 +301,8 @@ onBeforeUnmount(() => {
             ref="search"
             type="text"
             data-testid="search"
-            aria-label="按工单号或客户名称搜索"
-            placeholder="工单号或客户名称"
+            aria-label="按工单号、客户或电话搜索"
+            placeholder="搜索工单号、客户、电话"
             autocomplete="off"
             :value="listState.q"
             @input="onType('q', ($event.target as HTMLInputElement).value)" />

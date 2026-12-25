@@ -80,6 +80,7 @@ export function describeRecord(r: ServiceRecord, order: ServiceOrder, records: S
     case "SHIP":
       if (r.trackingNo) view.number = r.trackingNo;
       else view.hints.push("不走快递");
+      if (r.occurTime) view.hints.push(`寄出时间 ${dateTime(r.occurTime)}`);
       break;
     case "NEW_ROUND":
       if (r.node) Object.assign(view, { title: "再返厂一轮", hints: [round, "待寄回"].filter(Boolean) });

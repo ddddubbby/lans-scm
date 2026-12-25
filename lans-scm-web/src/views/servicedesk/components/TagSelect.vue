@@ -4,7 +4,13 @@ import { computed, onMounted, ref } from "vue";
 import { errorText, serviceDictApi, type ServiceDict } from "@/api/servicedesk";
 import { toast } from "../utils/feedback";
 
-const props = defineProps<{ modelValue: number | ""; id: string; error?: string; required?: boolean }>();
+const props = defineProps<{
+  modelValue: number | "";
+  id: string;
+  error?: string;
+  required?: boolean;
+  emptyLabel?: string;
+}>();
 const emit = defineEmits<{
   "update:modelValue": [value: number | ""];
   loaded: [paths: Map<number, string>];
@@ -63,7 +69,7 @@ onMounted(async () => {
         ($event.target as HTMLSelectElement).value ? Number(($event.target as HTMLSelectElement).value) : ''
       )
     ">
-    <option value="">请选择</option>
+    <option value="">{{ emptyLabel || "请选择" }}</option>
     <option v-for="o in options" :key="o.id" :value="o.id">{{ o.label }}</option>
   </select>
 </template>

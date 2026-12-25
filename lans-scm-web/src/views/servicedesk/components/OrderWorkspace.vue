@@ -22,6 +22,7 @@ import type { DocLink, OrderDetail } from "@/api/servicedesk";
 import { createOrderContext } from "../utils/orderContext";
 import { nextStep, returnPending, shipPending, type LogisticsKind } from "../utils/domain";
 import { addImages, pastedImages } from "../utils/images";
+import { anyDirty, askDiscard } from "../utils/feedback";
 import { scroller } from "../utils/scroll";
 
 const props = defineProps<{ initial: OrderDetail; todo?: string }>();
@@ -34,6 +35,11 @@ type Dialog =
   | { kind: "doc"; link: DocLink };
 const dialog = ref<Dialog | null>(null);
 const close = () => (dialog.value = null);
+/* 重新派发可能让当前责任人失去编辑区，先确认再放弃未保存的草稿 */
+async function openAssign() {
+  if (anyDirty() && !(await askDiscard())) return;
+  dialog.value = { kind: "assign" };
+}
 
 const summarizing = computed(() => order.value.status === "SUMMARIZING");
 const closed = computed(() => order.value.status === "CLOSED");
@@ -86,7 +92,7 @@ function onPaste(e: ClipboardEvent) {
 
 /* 列表里点"下一步"进来，直接打开对应操作；只做一次 */
 async function runTodo() {
-  if (props.todo === "assign" && detail.value.canAssign) dialog.value = { kind: "assign" };
+  if (props.todo === "assign" && detail.value.canAssign) openAssign();
   if (!props.todo || !assignee.value || nextStep(order.value).action !== props.todo) return;
   if (props.todo === "ship") openForm("ship");
   else if (props.todo === "returnNode") openForm("node");
@@ -110,7 +116,7 @@ function saved(next: OrderDetail) {
 <template>
   <div ref="root" class="page-detail" :class="`status-${order.status}`">
     <DetailHead
-      @assign="dialog = { kind: 'assign' }"
+      @assign="openAssign"
       @measure="dialog = { kind: 'measure' }"
       @correct="openForm('correct')"
       @finished="focusSummary" />

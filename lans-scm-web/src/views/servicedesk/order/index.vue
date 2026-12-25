@@ -26,6 +26,8 @@ const todo = text(window.history.state?.sdTodo);
 if (todo) window.history.replaceState({ ...window.history.state, sdTodo: null }, "");
 const month = /^\d{4}-\d{2}$/.test(text(route.query.month) || "") ? text(route.query.month) : null;
 const drill = month ? (text(route.query.drill) as DrillKey) || null : null;
+const rawIds = text(route.query.ids);
+const drillIds = rawIds === undefined ? null : rawIds;
 
 const denied = ref(false);
 const creating = ref(false);
@@ -55,7 +57,13 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload)
   <AccessDenied v-if="denied" />
   <div v-else class="sd-root sd-scope" :class="{ 'sd-detail': orderId }">
     <OrderDetail v-if="orderId" :id="orderId" :todo="todo" @denied="denied = true" />
-    <OrderList v-else :drill="drill" :month="month" @create="creating = true" @denied="denied = true" />
+    <OrderList
+      v-else
+      :drill="drill"
+      :month="month"
+      :drill-ids="drillIds"
+      @create="creating = true"
+      @denied="denied = true" />
     <OrderDrawer v-if="creating" @close="creating = false" @created="created" />
     <SdFeedback />
   </div>

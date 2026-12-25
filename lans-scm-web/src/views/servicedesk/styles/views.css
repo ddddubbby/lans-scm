@@ -37,7 +37,8 @@
 .sd-scope table.orders tbody tr:last-child td{border-bottom:0}
 .sd-scope table.orders th:first-child,.sd-scope table.orders td:first-child{position:relative;padding-left:var(--inset)}
 .sd-scope table.orders th:last-child,.sd-scope table.orders td:last-child{padding-right:var(--inset)}
-.sd-scope table.orders th.right,.sd-scope table.orders td.right{text-align:right}
+.sd-scope table.orders th.right,.sd-scope table.orders td.right{text-align:right;white-space:nowrap}
+.sd-scope table.orders td.right .go{white-space:nowrap}
 .sd-scope table.orders th.right{padding-right:calc(var(--inset) + var(--s6))}
 .sd-scope table.orders td span.strong,.sd-scope table.orders td>span:not(.ns):not(.sub):not(.clip2):not(.go){display:block}
 .sd-scope table.orders td span.clip2{display:-webkit-box}
