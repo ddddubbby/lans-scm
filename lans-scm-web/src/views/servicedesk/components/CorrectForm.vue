@@ -89,6 +89,7 @@ async function submit() {
     <div class="sec-head">
       <h2 id="cor-h">追加更正</h2>
     </div>
+    <p class="hint sec-note">可更正问题标签和统计项。费用、保修和总结写在说明里。</p>
     <div class="form">
       <div class="field">
         <label for="correct-text" class="req">更正说明</label>

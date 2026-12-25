@@ -7,19 +7,30 @@ import type { ListSort, ServiceType } from "@/api/servicedesk";
 import { useUserStoreHook } from "@/store/modules/user";
 
 export type ViewId = "mine" | "all" | "overdue" | "transit" | "closed";
+export type ListStatus = "PROCESSING" | "SUMMARIZING" | "";
 
 export interface ListState {
   view: ViewId;
   q: string;
   serial: string;
   type: ServiceType | "";
+  status: ListStatus;
   sort: ListSort;
   page: number;
   /** 从列表进详情时记下，回来时还原一次 */
   scroll: number;
 }
 
-const fresh = (): ListState => ({ view: "mine", q: "", serial: "", type: "", sort: "urgent", page: 1, scroll: 0 });
+const fresh = (): ListState => ({
+  view: "mine",
+  q: "",
+  serial: "",
+  type: "",
+  status: "",
+  sort: "urgent",
+  page: 1,
+  scroll: 0
+});
 let owner: number | null = null;
 export const listState = reactive<ListState>(fresh());
 const storageKey = () => `service-desk:list:${owner}`;

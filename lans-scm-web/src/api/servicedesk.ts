@@ -142,6 +142,7 @@ export interface ViewCounts {
 
 export interface OrderPageQuery {
   scope?: ListScope;
+  status?: OrderStatus | "";
   serviceType?: ServiceType | "";
   customer?: string;
   serialCode?: string;
@@ -167,6 +168,8 @@ export interface SerialInfo {
     status: OrderStatus;
     assigneeId: number;
     assigneeName: string;
+    customerId: number | null;
+    customerName: string | null;
     problem: string;
   }[];
 }
@@ -287,6 +290,11 @@ export type DrillKey =
   | "parts"
   | "repairTime";
 
+export interface AssignRequest {
+  assigneeId: number;
+  content?: string | null;
+}
+
 export interface OrderForm {
   id?: number;
   version?: number;
@@ -299,6 +307,8 @@ export interface OrderForm {
   serviceType: ServiceType | "";
   problem: string;
   images?: string[];
+  /** 仅创建时生效：同一次请求里直接指定责任人 */
+  assign?: AssignRequest | null;
 }
 
 /** 暂存和关闭提交整张表单：没带的文字、标签、费用会被清空 */

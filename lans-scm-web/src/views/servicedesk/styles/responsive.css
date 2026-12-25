@@ -3,6 +3,10 @@
 @media (max-width:1360px){
   .sd-scope .panel-head{gap:var(--s4)}
   .sd-scope .tabs{gap:var(--s4)}
+  .sd-scope .filters .f-q{width:220px}
+  .sd-scope .filters .f-sn{width:140px}
+  .sd-scope .filters .f-type{width:132px}
+  .sd-scope .filters .f-status{width:116px}
   .sd-scope table.orders col.col-code{width:144px}
   .sd-scope table.orders col.col-cust{width:168px}
   .sd-scope table.orders col.col-measure{width:100px}
@@ -21,6 +25,7 @@
   .sd-scope .filters .f-q{width:220px}
   .sd-scope .filters .f-sn{width:144px}
   .sd-scope .filters .f-type{width:152px}
+  .sd-scope .filters .f-status{width:136px}
   /* 窄列表卡片骨架 */
   .sd-scope .sk-thead{display:none}
   .sd-scope .sk-row{display:flex;flex-direction:column;align-items:stretch;gap:var(--s2);height:auto;padding:var(--s3) var(--s5)}
@@ -52,14 +57,12 @@
   .sd-scope .dh-actions .btn{min-width:0;padding:0 var(--s3)}
 }
 
-/* 768 到 960 放不下一行：搜索占第一行；第二行机器号、服务类型在左，清空和排序在右，排序不落单 */
+/* 768 到 960 放不下单行：搜索独占第一行，其余筛选自动换行 */
 @media (min-width:768px) and (max-width:959px){
-  .sd-scope .filters{display:grid;grid-template-columns:136px 152px minmax(0,1fr) auto;grid-template-areas:"q q q q" "sn type clear sort";row-gap:var(--s2);align-items:center}
-  .sd-scope .filters .f-q{grid-area:q;width:auto}
-  .sd-scope .filters .f-sn{grid-area:sn;width:100%}
-  .sd-scope .filters .f-type{grid-area:type;width:100%}
-  .sd-scope .filters .f-clear{grid-area:clear;justify-self:end}
-  .sd-scope .filters .f-sort{grid-area:sort;justify-self:end;margin-left:0}
+  .sd-scope .filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+  .sd-scope .filters .f-q{flex:1 1 100%;width:auto}
+  .sd-scope .filters .f-sn,.sd-scope .filters .f-type,.sd-scope .filters .f-status{width:132px}
+  .sd-scope .filters .f-sort-wrap{margin-left:auto}
   .sd-scope .kpi-cell{padding:var(--s4) var(--s5)}
   .sd-scope .dist{padding:var(--s4) var(--s5) var(--s5)}
 }
@@ -102,11 +105,13 @@
   .sd-scope .filters{min-height:0;padding:var(--s2) var(--s4)}
   .sd-scope .filters .f-q{width:auto;flex:1}
   .sd-scope .filter-toggle{display:inline-flex!important}
-  .sd-scope .filters .f-sn,.sd-scope .filters .f-type,.sd-scope .filters .f-clear,.sd-scope .filters .f-sort{display:none;width:100%}
-  .sd-scope .filters.open .f-sn,.sd-scope .filters.open .f-type,.sd-scope .filters.open .f-clear,.sd-scope .filters.open .f-sort{display:block}
-  .sd-scope .filters.open .f-clear{display:inline-flex;order:1;justify-content:flex-start}
-  .sd-scope .filters.open .f-clear.off{display:none}
-  .sd-scope .filters .f-sort{border:1px solid var(--line-strong);border-radius:var(--r-m);padding:0 var(--s8) 0 var(--s3);text-align:left;margin-left:0;background-position:right 10px center}
+  .sd-scope .filters .f-sn,.sd-scope .filters .f-type,.sd-scope .filters .f-status,.sd-scope .filters .f-sort-wrap{display:none;width:100%}
+  .sd-scope .filters.open .f-sn,.sd-scope .filters.open .f-type,.sd-scope .filters.open .f-status{display:block}
+  .sd-scope .filters.open .f-sort-wrap{display:flex;margin-left:0}
+  .sd-scope .filters .f-clear{display:inline-flex;flex:none}
+  .sd-scope .filters .f-clear.off{display:none}
+  .sd-scope .filters .f-sort{flex:1;margin-left:0;text-align:left;padding-left:0}
+  .sd-scope .page-settings{padding-bottom:96px}
   .sd-scope .cards li{padding:var(--s3) var(--s4)}
   .sd-scope .cards li>.chev{display:none}
   .sd-scope .list-more{padding:var(--s3) var(--s4)}
@@ -179,7 +184,7 @@
   .sd-scope .kpi-val{gap:var(--s1);font-size:var(--fs-12)}
   .sd-scope .kpi-val .ratio{margin-left:0}
   .sd-scope .dist{padding:var(--s4)}
-  .sd-scope .drow{grid-template-columns:minmax(0,1fr) 36px 56px 16px;gap:0 var(--s2);padding:var(--s1) 0}
+  .sd-scope .drow{grid-template-columns:minmax(0,1fr) auto 56px 16px;gap:0 var(--s2);padding:var(--s1) 0}
   .sd-scope .drow .bar{grid-column:1/-1;grid-row:2;margin-bottom:var(--s2)}
   .sd-scope .drow .dcount{grid-column:2;grid-row:1}
   .sd-scope .drow .dpct{grid-column:3;grid-row:1}
@@ -196,6 +201,8 @@
   .sd-scope .rounds td::before{content:attr(data-k);margin-right:auto;color:var(--ink-3);font-weight:var(--fw)}
   .sd-scope .rounds td a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:flex-end}
   .sd-scope .page-head select.month,.sd-scope .month-slot{margin-left:auto}
+  .sd-scope .page-report .page-head{flex-wrap:wrap}
+  .sd-scope .month-pick{margin-left:auto;gap:var(--s2);flex-wrap:nowrap}
 
   .sd-scope .set-cols{gap:var(--s2)}
   .sd-scope .set-head{padding:var(--s3) var(--s4)}

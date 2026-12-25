@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import CalibrationCard from "./CalibrationCard.vue";
 import ChangeList from "./ChangeList.vue";
+import CopyButton from "./CopyButton.vue";
 import RecordImages from "./RecordImages.vue";
 import { useOrder } from "../utils/orderContext";
 import { useMedia } from "../utils/useMedia";
@@ -56,6 +57,10 @@ const views = computed(() => shown.value.map(r => ({ r, view: describeRecord(r, 
               <span>{{ view.title }}</span>
               <b v-if="view.strong">{{ view.strong }}</b>
               <span v-if="view.number" class="num rec-no">{{ view.number }}</span>
+              <CopyButton
+                v-if="view.number && (r.action === 'SHIP' || r.action === 'RETURN_NODE')"
+                :value="view.number"
+                label="快递单号" />
               <span v-for="hint in view.hints" :key="hint" class="hint">{{ hint }}</span>
             </p>
             <time class="num" :datetime="r.createTime" :title="dateTime(r.createTime)">{{ mdhmOf(r.createTime) }}</time>

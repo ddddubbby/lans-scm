@@ -15,12 +15,15 @@ export interface ConfirmOptions {
   title: string;
   okText: string;
   cancelText: string;
+  text?: string;
+  tone?: "danger" | "primary";
 }
 export const confirmState = shallowRef<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(null);
 export function ask(options: ConfirmOptions) {
   confirmState.value?.resolve(false);
   return new Promise<boolean>(resolve => {
     confirmState.value = {
+      tone: "danger",
       ...options,
       resolve: ok => {
         confirmState.value = null;
@@ -37,7 +40,28 @@ export function useDirtySource(isDirty: () => boolean) {
   onBeforeUnmount(() => dirtySources.delete(isDirty));
 }
 export const anyDirty = () => [...dirtySources].some(isDirty => isDirty());
-export const confirmLeave = async () => !anyDirty() || askDiscard();
+
+/* 离开页面：一次导航只弹一个确认框；确认放弃后到路由落定前不再弹 beforeunload */
+let pendingLeave: Promise<boolean> | null = null;
+let leaving = false;
+let leaveReset = 0;
+export const leavePromptOpen = () => !!pendingLeave || leaving;
+export function confirmLeave(): Promise<boolean> {
+  if (leaving) return Promise.resolve(true);
+  if (pendingLeave) return pendingLeave;
+  if (!anyDirty()) return Promise.resolve(true);
+  if (confirmState.value) return Promise.resolve(false);
+  pendingLeave = askDiscard().then(ok => {
+    pendingLeave = null;
+    if (ok) {
+      leaving = true;
+      window.clearTimeout(leaveReset);
+      leaveReset = window.setTimeout(() => (leaving = false), 0);
+    }
+    return ok;
+  });
+  return pendingLeave;
+}
 
 export async function copyText(text: string) {
   try {

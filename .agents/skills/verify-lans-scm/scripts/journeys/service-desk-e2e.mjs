@@ -1,4 +1,4 @@
-export async function run({ state, helpers }) {
+export async function run({ state, helpers, browser }) {
   const steps = [];
   const failures = [];
   const consoleErrors = [];
@@ -125,11 +125,11 @@ export async function run({ state, helpers }) {
 
   await step("assign-order-1", async () => {
     await t(admin, "act-assign").click();
-    await t(admin, "assign-user").locator("option", { hasText: "chenfang" }).waitFor({ state: "attached" });
-    const v = await t(admin, "assign-user").locator("option", { hasText: "chenfang" }).getAttribute("value");
+    await t(admin, "assign-user").locator("option", { hasText: "陈芳" }).waitFor({ state: "attached" });
+    const v = await t(admin, "assign-user").locator("option", { hasText: "陈芳" }).getAttribute("value");
     await t(admin, "assign-user").selectOption(v);
     await t(admin, "assign-submit").click();
-    await toast(admin, "已派发给");
+    await toast(admin, "已转派给");
     await waitText(admin, "order-assignee", "陈芳");
   });
 
@@ -142,11 +142,11 @@ export async function run({ state, helpers }) {
     await admin.getByText("放弃填写的内容？").waitFor();
     await admin.getByRole("button", { name: "继续填写" }).click();
     await t(admin, "create-assign").click();
-    await t(admin, "assign-user").locator("option", { hasText: "chenfang" }).waitFor({ state: "attached" });
-    const v = await t(admin, "assign-user").locator("option", { hasText: "chenfang" }).getAttribute("value");
+    await t(admin, "assign-user").locator("option", { hasText: "陈芳" }).waitFor({ state: "attached" });
+    const v = await t(admin, "assign-user").locator("option", { hasText: "陈芳" }).getAttribute("value");
     await t(admin, "assign-user").selectOption(v);
-    await t(admin, "assign-submit").click();
-    await toast(admin, "已派发给");
+    await t(admin, "create-submit").click();
+    await toast(admin, "已创建并派给 陈芳");
     orders.b = { code: await textOf(admin, "order-code"), url: admin.url() };
   });
 
@@ -167,6 +167,23 @@ export async function run({ state, helpers }) {
     await toast(admin, "没有改动");
   });
 
+  await step("create-cancel", async () => {
+    await admin.goto(`${web}/#/servicedesk/order`);
+    await t(admin, "row").first().waitFor();
+    const before = await textOf(admin, "list-scope");
+    await t(admin, "new-order").click();
+    await t(admin, "create-assign").click();
+    await t(admin, "assign-user").locator("option", { hasText: "陈芳" }).waitFor({ state: "attached" });
+    const v = await t(admin, "assign-user").locator("option", { hasText: "陈芳" }).getAttribute("value");
+    await t(admin, "assign-user").selectOption(v);
+    await admin.locator("dialog[open]").getByRole("button", { name: "取消" }).click();
+    await admin.getByText("放弃填写的内容？").waitFor();
+    await t(admin, "confirm-ok").click();
+    await admin.locator("dialog[open]").waitFor({ state: "detached" });
+    await t(admin, "list-scope").waitFor();
+    expect((await textOf(admin, "list-scope")) === before, "list total changed after cancelling create");
+  });
+
   /* ---------- chenfang ---------- */
   const C = await open("chenfang", { width: 1440, height: 900 });
   const chen = C.page;
@@ -179,6 +196,8 @@ export async function run({ state, helpers }) {
     await shot(chen, "08-list-chen-1440");
     await t(chen, "view-all").click();
     await chen.locator(`[data-testid=row][data-code="${orders.c.code}"]`).waitFor();
+    await t(chen, "search").fill("240901");
+    await chen.locator(`[data-testid=row][data-code="${orders.a.code}"]`).waitFor();
     await t(chen, "search").fill("不存在的客户");
     await chen.getByText("没有匹配的工单").waitFor();
     await t(chen, "search").fill("精衡");
@@ -229,13 +248,22 @@ export async function run({ state, helpers }) {
   });
 
   await step("process-note-with-image", async () => {
-    await chen.getByRole("button", { name: "插入校准示例" }).click();
+    await chen.getByRole("button", { name: "插入校准模板" }).click();
     await chen.locator(".sec-composer input[type=file]").setInputFiles(await img(chen));
     await chen.locator(".sec-composer img").first().waitFor();
+    await t(chen, "note-text").press("Control+Enter");
+    await chen.getByText("还有 __ 没填").waitFor();
+    expect((await chen.locator('[data-testid=record][data-action="PROCESS"]').count()) === 0, "blank template submitted");
+    await t(chen, "note-text").fill(
+      "校准前：10kg 砝码显示 10.10kg，偏差 100g。处理：重新标定。校准后：同一砝码显示 10.00kg。"
+    );
     await t(chen, "note-text").press("Control+Enter");
     await toast(chen, "处理记录已添加");
     const rec = chen.locator('[data-testid=record][data-action="PROCESS"]').first();
     await rec.scrollIntoViewIfNeeded();
+    await rec.locator(".calib").waitFor();
+    expect((await rec.locator(".calib").count()) === 1, "calibration card should not double render");
+    expect((await rec.innerText()).includes("处理：重新标定。"), "remaining sentence missing from calibration record");
     await rec.locator("img").first().waitFor();
     await rec.locator("img").first().click();
     await chen.locator("dialog[open] img").waitFor();
@@ -257,11 +285,15 @@ export async function run({ state, helpers }) {
     await headAction(chen, "act-finish");
     await toast(chen, "已处理完成");
     await t(chen, "act-reopen").click();
+    await chen.locator("dialog[open]").getByText("工单回到处理中，已暂存的总结会保留。").waitFor();
+    await t(chen, "reopen-reason").fill("复核总结后再关闭");
+    await t(chen, "reopen-submit").click();
     await toast(chen, "已退回处理");
     await headAction(chen, "act-finish");
     await t(chen, "sum-close").waitFor();
     await t(chen, "sum-close").click();
     await t(chen, "form-error").filter({ hasText: "写下处理总结" }).waitFor();
+    expect((await chen.locator("dialog[open]").count()) === 0, "missing fields must not open close dialog");
     await t(chen, "sum-cause").fill("传感器零点漂移");
     await t(chen, "sum-text").fill("更换传感器并重新校准，复测合格。");
     await t(chen, "sum-tag").locator("option", { hasText: "计量问题" }).waitFor({ state: "attached" });
@@ -271,6 +303,8 @@ export async function run({ state, helpers }) {
     await t(chen, "sum-save").click();
     await toast(chen, "总结已暂存");
     await t(chen, "sum-close").click();
+    await chen.locator("dialog[open]").getByText("关闭后不能退回处理").waitFor();
+    await t(chen, "confirm-ok").click();
     await toast(chen, "服务已关闭");
     await waitText(chen, "order-status", "已关闭");
     await shot(chen, "20-closed");
@@ -286,14 +320,42 @@ export async function run({ state, helpers }) {
     await chen.locator('[data-testid=record][data-action="CORRECT"]').waitFor();
   });
 
+  await step("all-includes-closed", async () => {
+    await chen.goto(`${web}/#/servicedesk/order`);
+    await t(chen, "row").first().waitFor();
+    await t(chen, "view-all").click();
+    await t(chen, "search").fill(orders.a.code);
+    const row = chen.locator(`[data-testid=row][data-code="${orders.a.code}"]`);
+    await row.waitFor();
+    expect((await row.innerText()).includes("已关闭"), "closed order missing in 全部");
+  });
+
   await step("link-unlink-doc", async () => {
     await chen.goto(orders.b.url);
     await waitText(chen, "order-code", orders.b.code);
     const pick = async () => {
       await t(chen, "act-linkdoc").click();
-      const item = chen.locator('[data-testid=doc-item][data-code="CK20261210001"]');
+      const item = chen.locator('[data-testid="doc-item"][data-code="CK20261210001"]');
       await item.waitFor();
-      await item.click();
+      /* 先看明细，确认不会因为点在列表上就关联 */
+      await item.getByTestId("doc-preview").click();
+      const detail = chen.locator("dialog[open]").last();
+      await detail.getByText("货品").waitFor();
+      expect((await chen.locator("dialog[open]").count()) === 2, "doc preview should open a second dialog");
+      await chen.keyboard.press("Escape");
+      await chen.locator("dialog[open]").waitFor({ state: "attached" });
+      expect((await chen.locator("dialog[open]").count()) === 1, "preview close should return to picker");
+      await item.getByTestId("doc-link").waitFor();
+      /* 其他客户的单据先确认；取消不关联 */
+      const other = chen.locator('[data-testid="doc-item"][data-code="CK20261215002"]');
+      await other.waitFor();
+      await other.getByTestId("doc-link").click();
+      const confirm = chen.locator("dialog[open]").filter({ hasText: "关联其他客户的单据" });
+      await confirm.waitFor();
+      await confirm.getByRole("button", { name: "取消" }).click();
+      await confirm.waitFor({ state: "detached" });
+      /* 本客户的单据直接关联 */
+      await item.getByTestId("doc-link").click();
       await toast(chen, "已关联 CK20261210001");
     };
     await pick();
@@ -301,6 +363,8 @@ export async function run({ state, helpers }) {
     await chen.locator("dialog[open]").getByText("CK20261210001").first().waitFor();
     await chen.keyboard.press("Escape");
     await t(chen, "doc-unlink").click();
+    await chen.locator("dialog[open]").getByText("处理记录会保留关联和撤销两条。").waitFor();
+    await t(chen, "confirm-ok").click();
     await toast(chen, "已撤销关联");
     await pick();
   });
@@ -316,6 +380,7 @@ export async function run({ state, helpers }) {
     await t(chen, "void-reason").fill("客户暂时不需要配件");
     await t(chen, "void-submit").click();
     await chen.locator(".void-note").waitFor();
+    expect((await t(chen, "last-round").count()) === 0, "order B has no earlier finished round");
     await t(chen, "act-newround").click();
     await t(chen, "newround-submit").waitFor();
     await chen.locator("dialog[open]").getByRole("button", { name: "明天" }).click();
@@ -343,11 +408,11 @@ export async function run({ state, helpers }) {
   await step("settings", async () => {
     await nav(admin, "服务设置");
     await admin.getByRole("heading", { name: "服务设置" }).waitFor();
-    const sw = admin.getByRole("switch", { name: "客诉回访：需寄件" });
+    const sw = admin.getByRole("switch", { name: "客诉回访：我方寄配件" });
     await sw.click();
-    await toast(admin, "需寄件已打开");
+    await toast(admin, "我方寄配件已打开");
     await sw.click();
-    await toast(admin, "需寄件已关闭");
+    await toast(admin, "我方寄配件已关闭");
     await admin.getByRole("button", { name: "新增对策" }).click();
     await admin.getByRole("textbox", { name: "新对策名称" }).fill("上门服务");
     await admin.getByRole("button", { name: "保存名称" }).click();
@@ -357,13 +422,19 @@ export async function run({ state, helpers }) {
     await admin.getByRole("button", { name: "保存名称" }).click();
     await toast(admin, "已改名为“上门维修”");
     await admin.getByRole("button", { name: "停用上门维修" }).click();
+    await admin.locator("dialog[open]").getByText("以后不能再选，历史记录保留。").waitFor();
+    await t(admin, "confirm-ok").click();
     await toast(admin, "已停用“上门维修”");
     await admin.getByRole("button", { name: "给硬件问题新增子标签" }).click();
     await admin.getByRole("textbox", { name: "新标签名称" }).fill("传感器");
     await admin.getByRole("button", { name: "保存名称" }).click();
     await toast(admin, "已新增“传感器”");
     await admin.getByRole("button", { name: "停用硬件问题" }).click();
+    await admin.locator("dialog[open]").getByText("3 个下级标签").waitFor();
+    await t(admin, "confirm-ok").click();
+    await toast(admin, "已停用“硬件问题”");
     await admin.getByText("随上级停用").first().waitFor();
+    expect((await admin.getByRole("button", { name: "停用传感器" }).count()) === 0, "child under disabled parent should not have 停用");
     await shot(admin, "29-settings-1440");
     await admin.getByRole("button", { name: "启用硬件问题" }).click();
     await toast(admin, "已启用“硬件问题”");
@@ -373,6 +444,11 @@ export async function run({ state, helpers }) {
     await nav(admin, "统计报表");
     await t(admin, "m-total").waitFor();
     expect((await t(admin, "m-total").getAttribute("data-value")) === "3", "m-total should be 3");
+    expect(
+      (await admin.locator(".distribution .drow").filter({ hasText: "未关闭" }).count()) === 0,
+      "distribution should not contain 未关闭 row"
+    );
+    await t(admin, "m-unclosed").waitFor();
     await admin.locator(".rounds tbody tr").first().waitFor();
     await shot(admin, "30-report-1440");
     await t(admin, "m-parts").click();
@@ -395,12 +471,111 @@ export async function run({ state, helpers }) {
     ]) {
       await chen.setViewportSize({ width: w, height: h });
       await chen.goto(`${web}/#/servicedesk/order`);
-      await t(chen, "row").first().waitFor();
+      await t(chen, "row").first().waitFor({ timeout: 10000 }).catch(async () => {
+        await t(chen, "row").first().waitFor();
+      });
       await shot(chen, `40-list-${w}`);
       await chen.goto(orders.b.url);
       await t(chen, "order-code").waitFor();
       await shot(chen, `41-detail-${w}`);
     }
+  });
+
+  await step("mobile-390", async () => {
+    const drawerTo = async (m, label) => {
+      await m.locator(".hamburger-container").waitFor();
+      await m.locator(".hamburger-container").tap();
+      await m.waitForTimeout(300);
+      const leaf = m.locator(".sidebar-container .el-menu-item").filter({ hasText: label }).first();
+      if (!(await leaf.isVisible())) {
+        await m.locator(".sidebar-container .el-sub-menu__title").filter({ hasText: "服务管理" }).first().tap();
+        await m.waitForTimeout(300);
+      }
+      await leaf.tap();
+    };
+    /* admin：抽屉进服务设置，验证遮罩关闭与触屏提示 */
+    const actx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const a = await actx.newPage();
+    watch(a, "mobile-admin");
+    current = a;
+    await helpers.uiLogin(a, "admin", "pass123");
+    await drawerTo(a, "服务设置");
+    await a.getByRole("heading", { name: "服务设置" }).waitFor();
+    await a.waitForTimeout(300);
+    expect((await a.locator(".app-mask:visible").count()) === 0, "host mask still blocks after drawer navigation");
+    const tip = a.locator(".page-settings .tip").first();
+    await tip.tap();
+    const pop = a.locator(".sd-tip-layer .tip-pop");
+    await pop.waitFor();
+    const tipRect = await pop.boundingBox();
+    expect(
+      !!tipRect && tipRect.x >= 0 && tipRect.x + tipRect.width <= 390 && tipRect.y >= 0 && tipRect.y + tipRect.height <= 844,
+      "tip out of viewport"
+    );
+    expect((await pop.innerText()).trim().length > 0, "empty tip text");
+    await shot(a, "60-mobile-tip-390");
+    await tip.tap();
+    await pop.waitFor({ state: "detached" });
+    await actx.close();
+
+    /* chenfang：抽屉进服务工单，验证遮罩、筛选计数、清空与表单滚进视口 */
+    const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const m = await mctx.newPage();
+    watch(m, "mobile");
+    current = m;
+    await helpers.uiLogin(m, "chenfang", "pass123");
+    await drawerTo(m, "服务工单");
+    await t(m, "row").first().waitFor();
+    await m.waitForTimeout(300);
+    expect((await m.locator(".app-mask:visible").count()) === 0, "host mask still blocks service order page");
+
+    /* 390 折叠筛选的计数与清空 */
+    await m.locator(".filter-toggle").tap();
+    await t(m, "search-serial").fill("240901");
+    await t(m, "filter-type").selectOption({ index: 1 });
+    await m.waitForTimeout(500);
+    await m.locator(".filter-toggle").tap();
+    await m.locator(".filter-toggle").filter({ hasText: "筛选 2" }).waitFor();
+    const clearVisible = await m.locator(".f-clear").isVisible();
+    expect(clearVisible, "清空 should stay visible while filters collapsed");
+    await shot(m, "61-mobile-filters-390");
+
+    /* 清空后从列表进详情，滚到底部点底栏登记寄出，表单滚进视口 */
+    await m.locator(".f-clear").tap();
+    await m.locator(`[data-testid=row][data-code="${orders.b.code}"]`).waitFor();
+    await m.locator(`[data-testid=row][data-code="${orders.b.code}"] .code`).tap();
+    await m.locator('[data-testid="order-code"]').waitFor();
+    await m.waitForTimeout(300);
+    await m.evaluate(() => {
+      const el = document.querySelector(".app-main .el-scrollbar__wrap");
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    await m.waitForTimeout(200);
+    await t(m, "act-ship").tap();
+    await m.locator(".inline-anchor").first().waitFor();
+    await m.waitForTimeout(900);
+    const metrics = await m.evaluate(() => {
+      const box = sel => {
+        const e = document.querySelector(sel);
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom) };
+      };
+      return {
+        title: box(".inline-anchor h3"),
+        shipNo: box('[data-testid="ship-no"]'),
+        vh: window.innerHeight,
+        vw: window.innerWidth
+      };
+    });
+    expect(!!metrics.title && metrics.title.top >= 0 && metrics.title.bottom <= metrics.vh - 56, "form title not in view");
+    expect(
+      !!metrics.shipNo && metrics.shipNo.top >= 0 && metrics.shipNo.bottom <= metrics.vh - 56,
+      "ship-no not above bottom bar"
+    );
+    await shot(m, "62-mobile-ship-form-390");
+    await mctx.close();
+    current = chen;
   });
 
   /* ---------- zhouting unauthorized ---------- */

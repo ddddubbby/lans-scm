@@ -12,7 +12,8 @@ import OrderDrawer from "../components/OrderDrawer.vue";
 import AccessDenied from "../components/AccessDenied.vue";
 import SdFeedback from "../components/SdFeedback.vue";
 import type { DrillKey, OrderDetail as Detail } from "@/api/servicedesk";
-import { anyDirty, confirmLeave } from "../utils/feedback";
+import { anyDirty, confirmLeave, leavePromptOpen } from "../utils/feedback";
+import { closeHostDrawer } from "../utils/closeHostDrawer";
 import { useServiceDeskTodoStoreHook } from "@/store/modules/serviceDeskTodo";
 
 defineOptions({ name: "ServiceOrder" });
@@ -33,24 +34,26 @@ const drillLabel = text(route.query.drillLabel) || null;
 const denied = ref(false);
 const creating = ref(false);
 
-function created(detail: Detail, assign: boolean) {
+function created(detail: Detail) {
   creating.value = false;
   useServiceDeskTodoStoreHook().refresh();
   router.push({
     path: "/servicedesk/order",
-    query: { id: detail.order.id },
-    state: assign ? { sdTodo: "assign" } : {}
+    query: { id: detail.order.id }
   });
 }
 
 onBeforeRouteUpdate(confirmLeave);
 onBeforeRouteLeave(confirmLeave);
 function onBeforeUnload(e: BeforeUnloadEvent) {
-  if (!anyDirty()) return;
+  if (!anyDirty() || leavePromptOpen()) return;
   e.preventDefault();
   e.returnValue = "";
 }
-onMounted(() => window.addEventListener("beforeunload", onBeforeUnload));
+onMounted(() => {
+  closeHostDrawer();
+  window.addEventListener("beforeunload", onBeforeUnload);
+});
 onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload));
 </script>
 

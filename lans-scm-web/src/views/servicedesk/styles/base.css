@@ -140,7 +140,8 @@
 
 /* 说明提示：图标按钮 24px，手机上点按区扩到 44px */
 .sd-scope .tip{position:relative;display:inline-grid;place-items:center;flex:none;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:var(--r-s);background:none;color:var(--ink-3);font:inherit;cursor:help}
-.sd-scope .tip:hover{color:var(--primary)}
+.sd-scope .tip:hover,.sd-scope .tip[aria-expanded="true"]{color:var(--primary)}
+.sd-tip-layer{display:contents}
 .sd-scope .tip-pop{position:fixed;z-index:var(--z-toast);width:max-content;max-width:min(280px,calc(100% - 16px));padding:var(--s2) var(--s3);border-radius:var(--r-m);background:var(--ink);color:var(--surface);box-shadow:var(--e-pop);font-size:var(--fs-12);font-weight:var(--fw);line-height:var(--lh-12);text-align:left;white-space:normal;overflow-wrap:anywhere}
 
 /* 缩略图 */
@@ -193,11 +194,13 @@
 .sd-scope [data-menu]{position:relative}
 .sd-scope .menu{display:none;position:absolute;right:0;top:calc(100% + var(--s1));min-width:200px;max-width:280px;padding:var(--s1);border-radius:var(--r-l);background:var(--surface);box-shadow:var(--e-pop);z-index:var(--z-drawer)}
 .sd-scope [data-menu].open>.menu{display:block}
-.sd-scope .menu button,.sd-scope .menu a{display:flex;align-items:flex-start;gap:var(--s2);width:100%;min-height:36px;padding:var(--s2) var(--s3);border:0;border-radius:var(--r-s);background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-13);text-align:left;cursor:pointer}
+.sd-scope .menu button,.sd-scope .menu a{display:flex;align-items:flex-start;gap:var(--s2);width:100%;min-height:36px;padding:var(--s2) var(--s3);border:0;border-radius:var(--r-s);background:transparent;color:var(--ink);font:inherit;font-size:var(--fs-13);text-align:left;white-space:normal;cursor:pointer}
 .sd-scope .menu button:hover,.sd-scope .menu a:hover{background:var(--hover);text-decoration:none}
 .sd-scope .menu .i{margin-top:4px;color:var(--ink-2)}
 .sd-scope .menu .form-error{padding:0 var(--s3) var(--s2)}
 .sd-scope .menu button[aria-disabled="true"]{color:var(--ink-3);cursor:not-allowed}
+.sd-scope .menu-label{display:flex;flex-direction:column;min-width:0}
+.sd-scope .menu-why{color:var(--ink-3);font-size:var(--fs-12);line-height:var(--lh-12);font-weight:var(--fw);overflow-wrap:anywhere}
 .sd-scope .menu a{justify-content:space-between}
 
 @media (prefers-reduced-motion:reduce){

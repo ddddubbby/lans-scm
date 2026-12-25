@@ -3,13 +3,15 @@ import { computed, reactive, ref, watch } from "vue";
 import ServiceIcon from "./ServiceIcon.vue";
 import FormError from "./FormError.vue";
 import TagSelect from "./TagSelect.vue";
+import ReopenModal from "./ReopenModal.vue";
 import type { ServiceOrder, SummaryForm, Warranty } from "@/api/servicedesk";
 import { useOrder } from "../utils/orderContext";
 import { useAction } from "../utils/useAction";
-import { askDiscard, anyDirty, useDirtySource } from "../utils/feedback";
+import { ask, askDiscard, anyDirty, useDirtySource } from "../utils/feedback";
 import { STATS, WARRANTY_NAME } from "../utils/domain";
 
 const { order, act } = useOrder();
+const reopenOpen = ref(false);
 
 const from = (o: ServiceOrder) => ({
   faultCause: o.faultCause || "",
@@ -68,13 +70,31 @@ function body(): SummaryForm {
 function validate(closing: boolean) {
   errors.summary = closing && !draft.summary.trim() ? "写下处理总结。" : undefined;
   errors.tag = closing && !draft.tagId ? "选择问题标签。" : undefined;
-  errors.fee = /^(\d+(\.\d{1,2})?)?$/.test(draft.feeAmount.trim()) ? undefined : "费用填数字，最多两位小数。";
+  errors.fee = /^(\d+(\.\d{1,2})?)?$/.test(draft.feeAmount.trim()) ? undefined : "费用不能是负数，最多两位小数。";
   return !errors.summary && !errors.tag && !errors.fee;
+}
+function closeText() {
+  const missing: string[] = [];
+  if (!draft.faultCause.trim()) missing.push("故障原因");
+  if (!draft.warranty) missing.push("保修");
+  if (draft.feeAmount.trim() === "") missing.push("费用");
+  const base =
+    "关闭后不能退回处理，总结、故障原因、费用和保修不能再改。之后只能用“追加更正”补充说明、更正问题标签和统计项。";
+  return missing.length ? `${base}还没填：${missing.join("、")}。` : base;
 }
 async function submit(closing: boolean) {
   if (!validate(closing)) {
     requestAnimationFrame(() => root.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
     return;
+  }
+  if (closing) {
+    const ok = await ask({
+      title: `关闭 ${order.value.code}？`,
+      text: closeText(),
+      okText: "关闭服务",
+      cancelText: "再检查一下"
+    });
+    if (!ok) return;
   }
   const sent = JSON.stringify(draft);
   await run(async () => {
@@ -90,7 +110,7 @@ async function submit(closing: boolean) {
 }
 async function reopen() {
   if (anyDirty() && !(await askDiscard())) return;
-  await run(() => act("reopen", {}, "已退回处理"));
+  reopenOpen.value = true;
 }
 </script>
 
@@ -173,4 +193,5 @@ async function reopen() {
       </div>
     </div>
   </section>
+  <ReopenModal v-if="reopenOpen" @close="reopenOpen = false" />
 </template>

@@ -1,7 +1,7 @@
 /** 把后端写的处理记录文本整理成时间线要显示的标题、补充信息和正文 */
 import type { ServiceOrder, ServiceRecord } from "@/api/servicedesk";
 import { calibrationRest, parseCalibration, type Calibration } from "./calibration";
-import { ACTION_NAME, NODE_NAME, dateTime } from "./domain";
+import { ACTION_NAME, NODE_ACTION, NODE_NAME, dateTime } from "./domain";
 
 export interface Change {
   field: string;
@@ -27,7 +27,7 @@ function parseChanges(line: string, labels: string[]): Change[] | null {
   });
   return list.length && list.every(Boolean) ? list : null;
 }
-const INFO_LABELS = ["客户", "联系人", "电话", "机器号", "货品", "服务类型", "问题"];
+const INFO_LABELS = ["客户", "客户档案", "联系人", "电话", "联系电话", "机器号", "货品", "服务类型", "问题"];
 const CORRECT_LABELS = ["问题标签", "质量问题", "培训问题", "需要校准", "需要维修"];
 
 const splitFirstLine = (text: string) => {
@@ -69,8 +69,8 @@ export function describeRecord(r: ServiceRecord, order: ServiceOrder, records: S
       const again = records.some(
         x => x.id < r.id && x.round === r.round && x.node === r.node && x.action !== "VOID_ROUND"
       );
-      view.title = again ? "更正返厂进度" : "登记返厂";
-      view.strong = NODE_NAME[r.node];
+      if (again) Object.assign(view, { title: "更正返厂进度", strong: NODE_NAME[r.node] });
+      else view.title = (r.node && NODE_ACTION[r.node]) || "登记返厂";
       if (r.trackingNo) view.number = r.trackingNo;
       else if (r.node === "SENT") view.hints.push("不走快递");
       const happened = dateTime(r.occurTime);

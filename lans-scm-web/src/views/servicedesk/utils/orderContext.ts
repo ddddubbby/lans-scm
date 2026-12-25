@@ -36,14 +36,14 @@ export function createOrderContext(detail: Ref<OrderDetail>) {
   }
 
   /* 右栏和正文里的就地表单，同一时间只开一个 */
-  const form = ref<{ type: InlineForm; node?: ReturnNode; key: number } | null>(null);
+  const form = ref<{ type: InlineForm; correcting?: boolean; node?: ReturnNode; key: number } | null>(null);
   let formDirty: (() => boolean) | null = null;
   let formSeq = 0;
   const setFormDirty = (isDirty: (() => boolean) | null) => (formDirty = isDirty);
-  async function openForm(type: InlineForm, node?: ReturnNode) {
+  async function openForm(type: InlineForm, options?: { correcting?: boolean; node?: ReturnNode }) {
     if (formDirty?.() && !(await askDiscard())) return false;
     formDirty = null;
-    form.value = { type, node, key: ++formSeq };
+    form.value = { type, correcting: options?.correcting, node: options?.node, key: ++formSeq };
     return true;
   }
   function closeForm() {

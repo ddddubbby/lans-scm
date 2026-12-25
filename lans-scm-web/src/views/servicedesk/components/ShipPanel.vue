@@ -12,6 +12,8 @@ const emit = defineEmits<{ newShip: []; voidRound: [kind: LogisticsKind] }>();
 const { order, form } = useOrder();
 const summary = computed(() => shipSummary(order.value.shipDueDate, order.value.shippedTime));
 const cells = computed(() => dateStrip(order.value.shipDueDate, order.value.shippedTime));
+/* 上一轮寄完后再换到不需要寄件的对策：只保留结论、寄出时间和单号，不再显示日期条 */
+const showStrip = computed(() => order.value.needShip || !order.value.shippedTime);
 </script>
 
 <template>
@@ -28,7 +30,7 @@ const cells = computed(() => dateStrip(order.value.shipDueDate, order.value.ship
         <time class="num" :datetime="order.shipDueDate">{{ order.shipDueDate }}</time>
       </span>
     </div>
-    <ol class="strip" :class="summary.tone" aria-hidden="true">
+    <ol v-if="showStrip" class="strip" :class="summary.tone" aria-hidden="true">
       <li v-for="cell in cells" :key="cell.key" :class="cell.classes">
         <span v-if="cell.gap !== null" class="d-num">中间 {{ cell.gap }} 天</span>
         <template v-else>

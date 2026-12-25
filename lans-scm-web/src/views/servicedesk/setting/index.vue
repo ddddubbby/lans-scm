@@ -12,8 +12,9 @@ import NameEditor from "../components/NameEditor.vue";
 import TagNode from "../components/TagNode.vue";
 import AccessDenied from "../components/AccessDenied.vue";
 import { errorText, isForbidden, serviceDictApi, type DictForm, type ServiceDict } from "@/api/servicedesk";
-import { ask, toast, useDirtySource, confirmLeave, anyDirty } from "../utils/feedback";
+import { ask, toast, useDirtySource, confirmLeave, anyDirty, leavePromptOpen } from "../utils/feedback";
 import { MAX_TAG_LEVEL } from "../utils/domain";
+import { closeHostDrawer } from "../utils/closeHostDrawer";
 
 defineOptions({ name: "ServiceSetting" });
 
@@ -65,19 +66,38 @@ async function save(form: DictForm, message: (saved: ServiceDict) => string) {
 }
 const toggleFlag = (i: ServiceDict, key: "needShip" | "needReturn", label: string) =>
   save({ ...formOf(i), [key]: !i[key] }, s => `${s.name}：${label}已${s[key] ? "打开" : "关闭"}`);
-const setEnabled = (i: ServiceDict) =>
+/* 停用前确认：带上会一起停用的启用下级数量；启用不打断 */
+function enabledDescendants(id: number): number {
+  return childTags(id).reduce((n, c) => n + (c.enabled ? 1 : 0) + enabledDescendants(c.id), 0);
+}
+async function setEnabled(i: ServiceDict) {
+  if (i.enabled) {
+    const count = enabledDescendants(i.id);
+    const ok = await ask({
+      title: `停用“${i.name}”？`,
+      text: count > 0 ? `${count} 个下级标签会一起停用，历史记录保留。` : "以后不能再选，历史记录保留。",
+      okText: "停用",
+      cancelText: "取消"
+    });
+    if (!ok) return;
+  }
   save({ ...formOf(i), enabled: !i.enabled }, s => (s.enabled ? `已启用“${s.name}”` : `已停用“${s.name}”`));
+}
 
 /* ---------- 行内新增和改名：同一时间只编辑一处 ---------- */
 const editing = ref<{ kind: "measure" | "tag"; id: number | "new"; parentId: number } | null>(null);
 let original = "";
 let opener: HTMLElement | null = null;
+const newMeasure = reactive({ needShip: false, needReturn: false });
 const editor = reactive({ value: "", error: "", busy: false, save: saveName, cancel: () => cancelName() });
 watch(
   () => editor.value,
   () => (editor.error = "")
 );
-const editDirty = () => !!editing.value && editor.value !== original;
+const editDirty = () =>
+  !!editing.value &&
+  (editor.value !== original ||
+    (editing.value.kind === "measure" && editing.value.id === "new" && (newMeasure.needShip || newMeasure.needReturn)));
 useDirtySource(editDirty);
 provide("sd-name-editor", editor);
 
@@ -87,6 +107,10 @@ async function startEdit(next: { kind: "measure" | "tag"; id: number | "new"; pa
   editor.value = original = name;
   editor.error = "";
   editing.value = next;
+  if (next.kind === "measure" && next.id === "new") {
+    newMeasure.needShip = false;
+    newMeasure.needReturn = false;
+  }
   if (next.kind === "tag" && next.parentId) collapsed.delete(next.parentId);
 }
 function endEdit() {
@@ -95,6 +119,10 @@ function endEdit() {
 }
 function cancelName() {
   endEdit();
+}
+function nextSort(kind: "measure" | "tag", parentId: number) {
+  const siblings = kind === "measure" ? measures.value : childTags(parentId);
+  return siblings.reduce((max, x) => Math.max(max, x.sort), 0) + 1;
 }
 async function saveName() {
   const target = editing.value;
@@ -107,7 +135,16 @@ async function saveName() {
   const current = items.value.find(i => i.id === target.id);
   const form: DictForm = current
     ? { ...formOf(current), name }
-    : { type: target.kind === "measure" ? "MEASURE" : "TAG", parentId: target.parentId, name };
+    : target.kind === "measure"
+      ? {
+          type: "MEASURE",
+          parentId: target.parentId,
+          name,
+          needShip: newMeasure.needShip,
+          needReturn: newMeasure.needReturn,
+          sort: nextSort("measure", 0)
+        }
+      : { type: "TAG", parentId: target.parentId, name, sort: nextSort("tag", target.parentId) };
   editor.busy = true;
   editor.error = "";
   try {
@@ -137,11 +174,12 @@ provide("sd-tag-tree", {
 
 onBeforeRouteLeave(confirmLeave);
 function onBeforeUnload(e: BeforeUnloadEvent) {
-  if (!anyDirty()) return;
+  if (!anyDirty() || leavePromptOpen()) return;
   e.preventDefault();
   e.returnValue = "";
 }
 onMounted(() => {
+  closeHostDrawer();
   load();
   window.addEventListener("beforeunload", onBeforeUnload);
 });
@@ -168,7 +206,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload)
             <div class="set-head">
               <div>
                 <h2 id="ms-h">对策</h2>
-                <SdTip label="对策开关" text="修改开关只影响以后选择此对策的工单。" />
+                <SdTip label="对策开关" text="开关决定选用对策后要办哪些物流，只影响以后选择此对策的工单。" />
               </div>
               <button type="button" class="btn outline" @click="startEdit({ kind: 'measure', id: 'new', parentId: 0 })">
                 <ServiceIcon name="plus" />
@@ -177,8 +215,8 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload)
             </div>
             <div class="srow shead" aria-hidden="true">
               <span>对策名称</span>
-              <span>需寄件</span>
-              <span>需返厂</span>
+              <span>我方寄配件</span>
+              <span>客户返厂</span>
               <span>操作</span>
             </div>
             <ul class="measures">
@@ -196,28 +234,28 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload)
                     <span v-if="!m.enabled" class="tag">停用</span>
                   </span>
                   <span class="s-ship">
-                    <span class="s-k">需寄件</span>
+                    <span class="s-k">我方寄配件</span>
                     <button
                       type="button"
                       class="switch"
                       role="switch"
                       :aria-checked="m.needShip"
-                      :aria-label="`${m.name}：需寄件`"
+                      :aria-label="`${m.name}：我方寄配件`"
                       :disabled="saving"
-                      @click="toggleFlag(m, 'needShip', '需寄件')">
+                      @click="toggleFlag(m, 'needShip', '我方寄配件')">
                       <i />
                     </button>
                   </span>
                   <span class="s-ret">
-                    <span class="s-k">需返厂</span>
+                    <span class="s-k">客户返厂</span>
                     <button
                       type="button"
                       class="switch"
                       role="switch"
                       :aria-checked="m.needReturn"
-                      :aria-label="`${m.name}：需返厂`"
+                      :aria-label="`${m.name}：客户返厂`"
                       :disabled="saving"
-                      @click="toggleFlag(m, 'needReturn', '需返厂')">
+                      @click="toggleFlag(m, 'needReturn', '客户返厂')">
                       <i />
                     </button>
                   </span>
@@ -241,7 +279,23 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload)
                 </template>
               </li>
               <li v-if="editing?.kind === 'measure' && editing.id === 'new'" class="srow editing">
-                <span class="s-name s-edit"><NameEditor label="新对策名称" /></span>
+                <span class="s-name"><NameEditor label="新对策名称" /></span>
+                <span class="s-ship">
+                  <span class="s-k">我方寄配件</span>
+                  <input
+                    v-model="newMeasure.needShip"
+                    type="checkbox"
+                    data-testid="new-need-ship"
+                    aria-label="新对策：我方寄配件" />
+                </span>
+                <span class="s-ret">
+                  <span class="s-k">客户返厂</span>
+                  <input
+                    v-model="newMeasure.needReturn"
+                    type="checkbox"
+                    data-testid="new-need-return"
+                    aria-label="新对策：客户返厂" />
+                </span>
               </li>
             </ul>
           </section>

@@ -15,11 +15,11 @@ onMounted(() => todo.ensure());
 </template>
 
 <style scoped>
-/* 绝对定位在菜单行右侧，不挤占标题宽度（双栏侧栏很窄） */
+/* 在图标右上角，不压菜单标题；绝对定位相对于图标容器（18px 宽） */
 .sd-menu-badge {
   position: absolute;
-  top: 50%;
-  right: 12px;
+  top: 0;
+  left: 6px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -31,7 +31,6 @@ onMounted(() => todo.ensure());
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-align: center;
-  transform: translateY(-50%);
 }
 
 .el-menu-item.is-active .sd-menu-badge {

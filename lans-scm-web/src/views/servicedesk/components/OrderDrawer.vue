@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 新建工单和修改基本信息共用一张表单 */
+/** 新建工单和修改基本信息共用一张表单；新建时责任人在提交前选好，和建单一次提交 */
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import SdModal from "./SdModal.vue";
@@ -8,6 +8,7 @@ import FormError from "./FormError.vue";
 import Thumbs from "./Thumbs.vue";
 import AddImageButton from "./AddImageButton.vue";
 import CustomerCombobox from "./CustomerCombobox.vue";
+import AssigneeSelect from "./AssigneeSelect.vue";
 import {
   errorText,
   serviceOrderApi,
@@ -15,21 +16,24 @@ import {
   type OrderDetail,
   type OrderForm,
   type SerialInfo,
-  type ServiceOrder
+  type ServiceOrder,
+  type UserOption
 } from "@/api/servicedesk";
-import { TYPE_NAME } from "../utils/domain";
+import { TYPE_HINT } from "../utils/domain";
 import { toast, useDirtySource } from "../utils/feedback";
 import { addImages, pastedImages } from "../utils/images";
+import { useUserStoreHook } from "@/store/modules/user";
 
 /** 传 order 就是修改 */
 const props = defineProps<{ order?: ServiceOrder }>();
 const emit = defineEmits<{
   close: [];
-  created: [detail: OrderDetail, assign: boolean];
+  created: [detail: OrderDetail];
   saved: [detail: OrderDetail];
 }>();
 const router = useRouter();
 const o = props.order;
+const uid = useUserStoreHook().uid;
 
 const form = reactive<OrderForm>({
   id: o?.id,
@@ -44,9 +48,18 @@ const form = reactive<OrderForm>({
   problem: o?.problem || "",
   images: o ? undefined : []
 });
+/* 新建时的责任人：和表单一起提交 */
+const assignMode = ref<"self" | "assign">("self");
+const assigneeId = ref<number | "">("");
+const assignee = ref<UserOption | null>(null);
+const assignNote = ref("");
+const assignError = ref("");
 const start = JSON.stringify(form);
 const sent = ref(false);
-const isDirty = () => !sent.value && JSON.stringify(form) !== start;
+const isDirty = () =>
+  !sent.value &&
+  (JSON.stringify(form) !== start ||
+    (!o && (assignMode.value !== "self" || assigneeId.value !== "" || assignNote.value.trim() !== "")));
 useDirtySource(isDirty);
 
 const errors = reactive<Record<string, string>>({});
@@ -59,6 +72,13 @@ for (const [field, key] of [
     () => form[field],
     () => delete errors[key]
   );
+watch([assignMode, assigneeId], () => (assignError.value = ""));
+const createLabel = computed(() =>
+  assignMode.value === "assign" && assignee.value
+    ? `创建并派给 ${assignee.value.nickname || assignee.value.username}`
+    : "创建工单"
+);
+const customerRef = ref<InstanceType<typeof CustomerCombobox> | null>(null);
 const busy = ref(false);
 const root = ref<HTMLElement>();
 
@@ -107,6 +127,7 @@ function pickCustomer(c: CustomerOption) {
 /* 机器号：原始输入原样查货品和历史，后端会统一格式后保存 */
 const serial = ref<SerialInfo | null>(null);
 const serialLookupFailed = ref(false);
+const openHold = ref(false);
 let resolvedFor = "";
 let timer = 0;
 let sequence = 0;
@@ -188,6 +209,7 @@ watch(
     acknowledgedOpenKey = "";
     acknowledgedFailureRaw = "";
     serialLookupFailed.value = false;
+    openHold.value = false;
     clearTimeout(timer);
     timer = window.setTimeout(lookupSerial, 300);
   }
@@ -240,7 +262,12 @@ async function checkSerialBeforeCreate(): Promise<boolean> {
   if (!info) return true;
   applySerialResult(raw, info);
   const key = info.openOrders.length ? openOrdersKey(info.openOrders) : "";
-  return !key || key === acknowledgedBeforeClick;
+  if (key && key !== acknowledgedBeforeClick) {
+    openHold.value = true;
+    return false;
+  }
+  openHold.value = false;
+  return true;
 }
 
 /* 修改时后端把本单也算进次数，提示里去掉 */
@@ -251,13 +278,28 @@ const history = computed(() => {
   const open = serial.value.openOrders.filter(x => x.id !== o?.id).sort((a, b) => b.code.localeCompare(a.code));
   return count > 0 ? { count, open } : null;
 });
+/* 查到的未关闭工单属于别的客户时提醒，不拦提交 */
+const mismatch = computed(() => {
+  const name = form.customerName.trim();
+  if (!name || !history.value) return null;
+  return (
+    history.value.open.find(x => {
+      const other = (x.customerName || "").trim();
+      if (!other) return false;
+      if (form.customerId != null && x.customerId != null) return form.customerId !== x.customerId;
+      return other !== name;
+    }) || null
+  );
+});
 
 function validate() {
   for (const key of Object.keys(errors)) delete errors[key];
+  assignError.value = "";
   if (!form.customerName.trim()) errors.customer = "填写客户名称。";
+  if (!o && assignMode.value === "assign" && typeof assigneeId.value !== "number") assignError.value = "选择派给谁。";
   if (!form.serviceType) errors.type = "选择服务类型。";
   if (!form.problem.trim()) errors.problem = "写下客户遇到的问题。";
-  return !Object.keys(errors).length;
+  return !Object.keys(errors).length && !assignError.value;
 }
 function focusError() {
   requestAnimationFrame(() => {
@@ -269,11 +311,13 @@ function focusError() {
   });
 }
 
-async function submit(assign = false) {
+async function submit() {
   if (busy.value) return;
   const mySession = lookupSession;
   busy.value = true;
   try {
+    await customerRef.value?.resolvePending();
+    if (disposed || mySession !== lookupSession) return;
     if (!o) {
       const canCreate = await checkSerialBeforeCreate();
       if (disposed || mySession !== lookupSession) return;
@@ -295,11 +339,20 @@ async function submit(assign = false) {
         emit("saved", result);
       }
     } else {
+      if (assignMode.value === "assign" && typeof assigneeId.value === "number") {
+        body.assign = { assigneeId: assigneeId.value, content: assignNote.value.trim() || null };
+      }
       const detail = await serviceOrderApi.create(body);
       if (disposed || mySession !== lookupSession) return;
       sent.value = true;
-      toast(`工单 ${detail.order.code} 已创建`);
-      emit("created", detail, assign);
+      openHold.value = false;
+      const name = assignee.value ? assignee.value.nickname || assignee.value.username : "";
+      toast(
+        name && assignMode.value === "assign"
+          ? `工单 ${detail.order.code} 已创建并派给 ${name}`
+          : `工单 ${detail.order.code} 已创建`
+      );
+      emit("created", detail);
     }
   } catch (e) {
     if (disposed || mySession !== lookupSession) return;
@@ -332,7 +385,9 @@ function onPaste(e: ClipboardEvent) {
       <fieldset class="group">
         <legend>客户与机器</legend>
         <CustomerCombobox
+          ref="customerRef"
           :model-value="form.customerName"
+          :linked="!!form.customerId"
           :error="errors.customer"
           @type="typeCustomer"
           @pick="pickCustomer" />
@@ -396,11 +451,17 @@ function onPaste(e: ClipboardEvent) {
                 }}
               </b>
             </div>
+            <p v-if="mismatch" class="serial-warn">客户是 {{ mismatch.customerName }}，和当前填写的不一致</p>
+            <p v-if="openHold" class="serial-hold">这台机器还有未关闭的工单。要另建一张，请再点一次。</p>
             <ul v-if="history.open.length">
               <li v-for="x in history.open" :key="x.id">
                 <a href="#" @click.prevent="openExisting(x.id)">
-                  <span class="num">{{ x.code }}</span>
-                  <span>责任人 {{ x.assigneeName }}</span>
+                  <span class="num s-code">{{ x.code }}</span>
+                  <span class="s-who">
+                    <span v-if="x.customerName" class="s-cust">{{ x.customerName }}</span>
+                    <span>责任人 {{ x.assigneeName }}</span>
+                  </span>
+                  <span class="s-prob clip1">{{ x.problem }}</span>
                   <span class="sr">打开工单</span>
                   <span class="chev"><ServiceIcon name="chevron-right" :size="14" /></span>
                 </a>
@@ -421,7 +482,7 @@ function onPaste(e: ClipboardEvent) {
             :aria-invalid="!!errors.type || undefined"
             :aria-describedby="errors.type ? 'f-type-err' : undefined">
             <option value="">请选择</option>
-            <option v-for="(name, key) in TYPE_NAME" :key="key" :value="key">{{ name }}</option>
+            <option v-for="(hint, key) in TYPE_HINT" :key="key" :value="key">{{ hint }}</option>
           </select>
           <FormError id="f-type-err" :message="errors.type" />
         </div>
@@ -439,6 +500,33 @@ function onPaste(e: ClipboardEvent) {
           <FormError id="f-problem-err" :message="errors.problem" />
         </div>
       </fieldset>
+      <fieldset v-if="!o" class="group">
+        <legend>责任人</legend>
+        <div class="checks" role="radiogroup" aria-label="责任人">
+          <label class="check">
+            <input v-model="assignMode" type="radio" value="self" data-testid="create-self" :disabled="busy" />
+            <span>我自己处理</span>
+          </label>
+          <label class="check">
+            <input v-model="assignMode" type="radio" value="assign" data-testid="create-assign" :disabled="busy" />
+            <span>派给同事</span>
+          </label>
+        </div>
+        <template v-if="assignMode === 'assign'">
+          <AssigneeSelect
+            id="assign-user"
+            v-model="assigneeId"
+            label="派给谁"
+            required
+            :exclude-id="uid"
+            :error="assignError"
+            @select="assignee = $event" />
+          <div class="field">
+            <label for="assign-note">交接说明（选填）</label>
+            <textarea id="assign-note" v-model="assignNote" data-testid="create-assign-note" maxlength="500" />
+          </div>
+        </template>
+      </fieldset>
       <template v-if="!o">
         <Thumbs :images="form.images" removable @remove="form.images.splice($event, 1)" />
         <div><AddImageButton :images="form.images" /></div>
@@ -450,14 +538,9 @@ function onPaste(e: ClipboardEvent) {
       <button v-if="o" type="button" class="btn primary" data-testid="info-submit" :disabled="busy" @click="submit()">
         保存修改
       </button>
-      <template v-else>
-        <button type="button" class="btn" data-testid="create-assign" :disabled="busy" @click="submit(true)">
-          创建并派发
-        </button>
-        <button type="button" class="btn primary" data-testid="create-submit" :disabled="busy" @click="submit()">
-          创建工单
-        </button>
-      </template>
+      <button v-else type="button" class="btn primary" data-testid="create-submit" :disabled="busy" @click="submit()">
+        {{ createLabel }}
+      </button>
     </template>
   </SdModal>
 </template>

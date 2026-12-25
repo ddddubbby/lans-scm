@@ -65,6 +65,7 @@ const closed = computed(() => hasKids.value && tree.collapsed.has(props.tag.id))
             改名
           </button>
           <button
+            v-if="!(parentOff && tag.enabled)"
             type="button"
             class="btn link"
             :aria-label="`${tag.enabled ? '停用' : '启用'}${tag.name}`"

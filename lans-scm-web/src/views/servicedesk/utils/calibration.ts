@@ -43,7 +43,10 @@ export function calibrationRest(text: string): string | null {
   const before = tokens(c.before);
   const after = tokens(c.after);
   const std = tokens(c.std);
-  const diffs = [c.before, c.after].map(s => norm(diffText(s.diff)));
+  const diffs = [c.before, c.after].flatMap(s => {
+    const abs = norm(`偏差${Math.abs(s.diff)}g`);
+    return s.diff === 0 ? [abs, norm(diffText(s.diff))] : [abs, norm(diffText(s.diff))];
+  });
   const sentences = text.match(/[^。！？!?\n]+[。！？!?]?/g) || [];
   const left: string[] = [];
   let seenBefore = false;
@@ -60,7 +63,7 @@ export function calibrationRest(text: string): string | null {
     if (isBefore ? seenBefore : seenAfter) return null;
     if (isBefore) seenBefore = true;
     else seenAfter = true;
-    let rest = norm(s).replace(/^校准（前|后）[：:]/, "");
+    let rest = norm(s).replace(/^校准(前|后)[：:]/, "");
     if (!(isBefore ? before : after).some(t => rest.includes(t))) return null;
     /* 长的先去掉，免得 "10kg" 把 "10.10kg" 拆成 "10." */
     [...new Set([...std, ...before, ...after, ...diffs])]
@@ -72,5 +75,4 @@ export function calibrationRest(text: string): string | null {
   return seenBefore && seenAfter ? left.join("") : null;
 }
 
-export const CALIBRATION_SAMPLE =
-  "校准前：10kg 砝码显示 10.10kg，偏大 100g。处理：重新标定。校准后：同一砝码显示 10.00kg。";
+export const CALIBRATION_TEMPLATE = "校准前：__kg 砝码显示 __kg，偏差 __g。处理：重新标定。校准后：同一砝码显示 __kg。";

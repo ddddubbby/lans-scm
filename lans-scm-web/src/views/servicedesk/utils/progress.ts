@@ -99,8 +99,21 @@ export function returnRail(o: ServiceOrder, records: ServiceRecord[]): RailStep[
 }
 
 export function returnSummary(o: ServiceOrder) {
-  if (o.returnNode === "SENT") return { tone: "ok", text: "已完成" };
+  if (o.returnNode === "SENT") return { tone: "ok", text: "本轮已发走" };
   const stay = o.returnNodeTime ? dayDiff(o.returnNodeTime, todayText()) : 0;
   return { tone: "now", text: stay ? `已停留 ${stay} 天` : "停留不到 1 天" };
+}
+
+/** 当前轮已作废时，仍可回看最近一个完整办完且未作废的轮次 */
+export function lastDoneRound(kind: "SHIP" | "RETURN", order: ServiceOrder, records: ServiceRecord[]): number | null {
+  const current = kind === "SHIP" ? order.shipRound : order.returnRound;
+  for (let round = current - 1; round >= 1; round--) {
+    const same = records.filter(r => r.round === round);
+    const voided = same.some(r => r.action === "VOID_ROUND" && (kind === "SHIP" ? !r.node : !!r.node));
+    if (voided) continue;
+    const done = kind === "SHIP" ? same.some(r => r.action === "SHIP") : same.some(r => r.node === "SENT");
+    if (done) return round;
+  }
+  return null;
 }
 export { mdOf };

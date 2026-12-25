@@ -6,7 +6,7 @@ import ServiceIcon from "./ServiceIcon.vue";
 import CopyButton from "./CopyButton.vue";
 import { useOrder } from "../utils/orderContext";
 import { returnRail, returnSummary } from "../utils/progress";
-import { NODE_NAME, mdOf, nextStep, type LogisticsKind } from "../utils/domain";
+import { NODE_ACTION, NODE_NAME, mdOf, nextNode, nextStep, type LogisticsKind } from "../utils/domain";
 
 const emit = defineEmits<{ voidRound: [kind: LogisticsKind] }>();
 const { order, records, assignee, fresh, form, openForm } = useOrder();
@@ -15,6 +15,8 @@ const steps = computed(() => (order.value.returnNode ? returnRail(order.value, r
 const flash = computed(() => records.value.some(r => r.action === "RETURN_NODE" && fresh.value.includes(r.id)));
 const canCorrect = computed(() => assignee.value && order.value.status === "PROCESSING" && !!order.value.returnNode);
 const primaryIsNode = computed(() => nextStep(order.value).action === "returnNode");
+/* 寄件占着页头主按钮时，返厂的下一步在这里露出一个文字入口 */
+const registerNode = computed(() => (canCorrect.value && !primaryIsNode.value ? nextNode(order.value) : null));
 const tracks = computed(() =>
   [
     { label: "客户快递单号", value: order.value.returnInNo },
@@ -29,12 +31,20 @@ const noExpressOut = computed(() => order.value.returnNode === "SENT" && !order.
   <LogisticsSection kind="RETURN" title="返厂进度" :voided="!order.returnNode" @void-round="emit('voidRound', $event)">
     <template #links>
       <button
+        v-if="registerNode"
+        type="button"
+        class="btn link"
+        data-testid="act-node"
+        @click="openForm('node', { correcting: false })">
+        {{ NODE_ACTION[registerNode] }}
+      </button>
+      <button
         v-if="canCorrect"
         type="button"
         class="btn link"
-        :data-testid="primaryIsNode ? undefined : 'act-node'"
-        @click="openForm('node', order.returnNode)">
-        更正进度
+        data-testid="act-node-correct"
+        @click="openForm('node', { correcting: true })">
+        更正返厂记录
       </button>
     </template>
     <div class="verdict" :class="summary.tone">
@@ -64,6 +74,6 @@ const noExpressOut = computed(() => order.value.returnNode === "SENT" && !order.
         不走快递
       </div>
     </div>
-    <NodeForm v-if="form?.type === 'node'" :key="form.key" :initial="form.node" />
+    <NodeForm v-if="form?.type === 'node'" :key="form.key" :correcting="!!form.correcting" />
   </LogisticsSection>
 </template>

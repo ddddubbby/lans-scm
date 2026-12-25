@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import SdModal from "./SdModal.vue";
 import ServiceIcon from "./ServiceIcon.vue";
 import FormError from "./FormError.vue";
@@ -19,11 +19,12 @@ const { busy, error, run } = useAction();
 let done = false;
 const isDirty = () => !done && dueDate.value !== today;
 useDirtySource(isDirty);
+const next = computed(() => order.value.shipRound + 1);
 
 async function submit() {
   missing.value = dueDate.value ? "" : "填要求寄出日期。";
   if (missing.value) return;
-  const message = `已开始第 ${order.value.shipRound + 1} 轮寄件`;
+  const message = `已开始第 ${next.value} 轮寄件`;
   const ok = await run(() => act("newRound", { type: "SHIP", dueDate: dueDate.value }, message));
   if (ok) {
     done = true;
@@ -33,8 +34,9 @@ async function submit() {
 </script>
 
 <template>
-  <SdModal title="再寄一轮" :dirty="isDirty" @close="emit('close')">
+  <SdModal :title="`开始第 ${next} 轮寄件`" :dirty="isDirty" @close="emit('close')">
     <div class="form">
+      <p class="confirm-text">用于补寄或重寄。单号填错请作废本轮后重新登记。</p>
       <DueDateField id="newround-due" v-model="dueDate" :error="missing" />
       <FormError :message="error" />
     </div>
@@ -42,7 +44,7 @@ async function submit() {
       <button type="button" class="btn" @click="close">取消</button>
       <button type="button" class="btn primary" data-testid="newround-submit" :disabled="busy" @click="submit">
         <ServiceIcon name="refresh-cw" />
-        <span>再寄一轮</span>
+        <span>开始第 {{ next }} 轮</span>
       </button>
     </template>
   </SdModal>

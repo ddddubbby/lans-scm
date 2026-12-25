@@ -39,7 +39,7 @@ const VIEWS: { id: ViewId; name: string; scope: ListScope }[] = [
 ];
 const TAB_COUNT: ViewId[] = ["mine", "overdue", "transit"];
 const SORTS: Record<ListSort, string> = {
-  urgent: "优先处理紧急工单",
+  urgent: "紧急工单优先",
   updated_desc: "最后更新：新到旧",
   updated_asc: "最后更新：旧到新",
   code_desc: "工单号：大到小",
@@ -48,12 +48,19 @@ const SORTS: Record<ListSort, string> = {
 const DRILL_NAME: Record<DrillKey, string> = {
   total: "总起数",
   unclosed: "未关闭",
-  quality: "质量",
-  training: "培训",
+  quality: "质量问题",
+  training: "培训问题",
   calibration: "需要校准",
   repair: "需要维修",
   parts: "卖出配件",
   repairTime: "维修时间"
+};
+const SCOPE_LEAD: Record<ViewId, string> = {
+  mine: "我负责的未关闭工单",
+  all: "全企业工单，含已关闭",
+  overdue: "全企业到期未寄",
+  transit: "全企业返厂在途",
+  closed: "全企业已关闭"
 };
 
 loadListState();
@@ -73,9 +80,19 @@ const moreOpen = ref(false);
 const search = ref<HTMLInputElement>();
 const tabs = ref<HTMLElement>();
 
-const filtered = computed(() => !!(listState.q.trim() || listState.serial.trim() || listState.type || props.drill));
+const filtersOn = computed(
+  () => !!(listState.q.trim() || listState.serial.trim() || listState.type || listState.status)
+);
+const filtered = computed(() => !!(filtersOn.value || props.drill));
+/* 筛选计数只算机器号、类型和状态，主搜索框和排序不算 */
+const filterCount = computed(() => [listState.serial.trim(), listState.type, listState.status].filter(Boolean).length);
 const pages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
 const mine = computed(() => listState.view === "mine");
+const scopeText = computed(() => {
+  if (!loaded.value || loading.value) return "";
+  const verb = filtered.value ? "筛选出" : "共";
+  return `${SCOPE_LEAD[listState.view]}，${verb} ${total.value} 张`;
+});
 
 /* 后端按"工单号"精确查；客户参数同时匹配客户名称、联系人和电话 */
 function searchParams() {
@@ -98,6 +115,7 @@ async function load() {
       reportMonth: drillMonth.value,
       reportMetric: drillMetric.value,
       serviceType: listState.type,
+      status: listState.status || undefined,
       serialCode: normSerial(listState.serial),
       ...searchParams(),
       sort: listState.sort,
@@ -147,10 +165,11 @@ function selectView(id: ViewId) {
   moreOpen.value = false;
   if (listState.view === id) return;
   Object.assign(listState, { view: id, page: 1 });
+  if (id === "closed") listState.status = "";
   load();
 }
 function clearFilters() {
-  Object.assign(listState, { q: "", serial: "", type: "", page: 1 });
+  Object.assign(listState, { q: "", serial: "", type: "", status: "", page: 1 });
   load();
 }
 function turn(delta: number) {
@@ -171,11 +190,14 @@ function onRowClick(e: MouseEvent, o: ServiceOrder) {
 const cells = computed(() =>
   rows.value.map(o => {
     const step = nextStep(o);
+    const actionable = !!step.action && o.assigneeId === uid;
     return {
       o,
       step,
       urgent: urgentClass(o),
-      actionable: !!step.action && o.assigneeId === uid,
+      actionable,
+      /* 不是自己处理时，下一步读成"待…"，不再是可点的蓝色链接 */
+      label: !actionable && step.action ? `待${step.label}` : step.label,
       hint: o.status === "CLOSED" ? "" : step.hint
     };
   })
@@ -270,8 +292,8 @@ onBeforeUnmount(() => {
             ref="search"
             type="text"
             data-testid="search"
-            aria-label="按工单号、客户或电话搜索"
-            placeholder="搜索工单号、客户、电话"
+            aria-label="按工单号、客户、电话或机器号搜索"
+            placeholder="单号、客户、电话、机器号"
             autocomplete="off"
             :value="listState.q"
             @input="onType('q', ($event.target as HTMLInputElement).value)" />
@@ -282,13 +304,13 @@ onBeforeUnmount(() => {
           :aria-expanded="filtersOpen"
           @click="filtersOpen = !filtersOpen">
           <ServiceIcon name="filter" />
-          <span>筛选</span>
+          <span>筛选{{ filterCount ? ` ${filterCount}` : "" }}</span>
         </button>
         <input
           type="text"
           class="f-sn num"
           data-testid="search-serial"
-          aria-label="按机器号精确查询"
+          aria-label="按机器号查询，可只填一部分"
           placeholder="机器号"
           autocomplete="off"
           :value="listState.serial"
@@ -302,16 +324,30 @@ onBeforeUnmount(() => {
           <option value="">全部服务类型</option>
           <option v-for="(name, key) in TYPE_NAME" :key="key" :value="key">{{ name }}</option>
         </select>
+        <select
+          v-if="listState.view !== 'closed'"
+          v-model="listState.status"
+          class="f-status"
+          data-testid="filter-status"
+          aria-label="工单状态"
+          @change="onSelect">
+          <option value="">全部状态</option>
+          <option value="PROCESSING">处理中</option>
+          <option value="SUMMARIZING">待总结</option>
+        </select>
         <button
           type="button"
           class="btn ghost f-clear"
-          :class="{ off: !(listState.q || listState.serial || listState.type) }"
+          :class="{ off: !(listState.q || listState.serial || listState.type || listState.status) }"
           @click="clearFilters">
-          清空筛选
+          清空
         </button>
-        <select v-model="listState.sort" class="f-sort" aria-label="排序方式" @change="onSelect">
-          <option v-for="(name, key) in SORTS" :key="key" :value="key">{{ name }}</option>
-        </select>
+        <span class="f-sort-wrap">
+          <label for="list-sort" class="f-sort-label">排序</label>
+          <select id="list-sort" v-model="listState.sort" class="f-sort" aria-label="排序方式" @change="onSelect">
+            <option v-for="(name, key) in SORTS" :key="key" :value="key">{{ name }}</option>
+          </select>
+        </span>
       </div>
 
       <div v-if="drill" class="drill">
@@ -322,7 +358,7 @@ onBeforeUnmount(() => {
         <router-link :to="{ path: '/servicedesk/report', query: { month: drillMonth } }">返回统计报表</router-link>
       </div>
 
-      <p class="sr" role="status">{{ loaded && !loading ? `${total} 张工单` : "" }}</p>
+      <p class="list-scope" data-testid="list-scope" role="status">{{ scopeText }}</p>
 
       <PageState v-if="failed" title="工单没有加载出来" :text="failed" @retry="load" />
       <div v-else-if="!loaded" class="sk-results" aria-busy="true">
@@ -340,6 +376,9 @@ onBeforeUnmount(() => {
         <template v-if="filtered">
           <SieveArt />
           <h2>没有匹配的工单</h2>
+          <button v-if="view.id === 'mine' && filtersOn" type="button" class="btn" @click="selectView('all')">
+            在全部工单中查找
+          </button>
         </template>
         <template v-else>
           <h2>
@@ -353,7 +392,7 @@ onBeforeUnmount(() => {
       <div v-else :class="{ 'is-busy': loading }">
         <ul v-if="narrow" class="cards">
           <li
-            v-for="{ o, step, urgent, actionable, hint } in cells"
+            v-for="{ o, step, urgent, actionable, hint, label } in cells"
             :key="o.id"
             :class="urgent"
             data-testid="row"
@@ -382,13 +421,13 @@ onBeforeUnmount(() => {
                 <span v-if="step.tone === 'mute'" class="hint">{{ hint }}</span>
                 <span v-else class="tag signal" :class="step.tone">{{ hint }}</span>
               </template>
-              <a v-if="actionable" class="ns-action" href="#" @click.prevent="open(o, step.action)">{{ step.label }}</a>
+              <a v-if="actionable" class="ns-action" href="#" @click.prevent="open(o, step.action)">{{ label }}</a>
               <span
                 v-else
                 class="ns-action"
                 :class="step.action ? 'other' : 'mute'"
                 :title="step.action ? `由 ${o.assigneeName} 处理` : undefined">
-                {{ step.label }}
+                {{ label }}
               </span>
             </div>
             <span class="chev"><ServiceIcon name="chevron-right" :size="14" /></span>
@@ -420,7 +459,7 @@ onBeforeUnmount(() => {
           </thead>
           <tbody>
             <tr
-              v-for="{ o, step, urgent, actionable, hint } in cells"
+              v-for="{ o, step, urgent, actionable, hint, label } in cells"
               :key="o.id"
               :class="urgent"
               data-testid="row"
@@ -443,14 +482,14 @@ onBeforeUnmount(() => {
               <td>
                 <span class="ns">
                   <a v-if="actionable" class="ns-action" href="#" @click.prevent="open(o, step.action)">
-                    <span>{{ step.label }}</span>
+                    <span>{{ label }}</span>
                   </a>
                   <span
                     v-else
                     class="ns-action"
                     :class="step.action ? 'other' : 'mute'"
                     :title="step.action ? `由 ${o.assigneeName} 处理` : undefined">
-                    {{ step.label }}
+                    {{ label }}
                   </span>
                   <template v-if="hint">
                     <span v-if="step.tone === 'mute'" class="hint">{{ hint }}</span>

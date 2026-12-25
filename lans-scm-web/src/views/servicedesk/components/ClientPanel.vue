@@ -37,14 +37,21 @@ const showWarranty = computed(
           <dt>客户</dt>
           <dd>{{ order.customerName }}</dd>
         </div>
-        <div v-if="order.linkman || order.linkphone">
+        <div>
           <dt>联系人</dt>
           <dd>
             <span v-if="order.linkman">{{ order.linkman }}</span>
+            <span v-else class="hint">未填写</span>
+          </dd>
+        </div>
+        <div>
+          <dt>电话</dt>
+          <dd>
             <template v-if="order.linkphone">
               <span class="num">{{ order.linkphone }}</span>
               <CopyButton :value="order.linkphone" label="电话" />
             </template>
+            <span v-else class="hint">未填写</span>
           </dd>
         </div>
         <div v-if="order.serialCode">

@@ -20,7 +20,7 @@ import DocDetailModal from "./DocDetailModal.vue";
 import OrderDrawer from "./OrderDrawer.vue";
 import type { DocLink, OrderDetail } from "@/api/servicedesk";
 import { createOrderContext } from "../utils/orderContext";
-import { nextStep, returnPending, shipPending, type LogisticsKind } from "../utils/domain";
+import { returnPending, shipPending, type LogisticsKind } from "../utils/domain";
 import { addImages, pastedImages } from "../utils/images";
 import { anyDirty, askDiscard } from "../utils/feedback";
 import { scroller } from "../utils/scroll";
@@ -50,12 +50,18 @@ const hasShip = computed(() => !!order.value.shipDueDate || order.value.shipRoun
 const hasReturn = computed(() => !!order.value.returnNode || order.value.returnRound > 0);
 
 const root = ref<HTMLElement>();
-/* 展开就地表单或跳到总结后，让焦点项露出来 */
-async function reveal(selector: string) {
-  await nextTick();
-  const el = root.value?.querySelector<HTMLElement>(selector);
-  el?.focus({ preventScroll: true });
-  el?.closest(".inline-anchor, .sec")?.scrollIntoView({ block: "nearest" });
+/* 展开就地表单或跳到总结后，让焦点项露出来；滚动放到下一帧，表单标题和首项落在吸顶区与底栏之间 */
+function reveal(selector: string) {
+  return nextTick().then(() => {
+    const el = root.value?.querySelector<HTMLElement>(selector);
+    el?.focus({ preventScroll: true });
+    const anchor = el?.closest<HTMLElement>(".inline-anchor") || el?.closest<HTMLElement>(".sec");
+    if (!anchor) return;
+    requestAnimationFrame(() => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      anchor.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    });
+  });
 }
 const focusSummary = () => reveal('[data-testid="sum-cause"]');
 
@@ -69,7 +75,7 @@ watch(
       if (!active?.closest(".inline-anchor")) opener = active;
       const first = {
         ship: "ship-no",
-        node: form.value.node ? "node-time" : "node-select",
+        node: "node-select",
         correct: "correct-text"
       }[form.value.type];
       return reveal(`[data-testid="${first}"]`);
@@ -92,10 +98,8 @@ function onPaste(e: ClipboardEvent) {
 
 /* 列表里点"下一步"进来，直接打开对应操作；只做一次 */
 async function runTodo() {
-  if (props.todo === "assign" && detail.value.canAssign) openAssign();
-  if (!props.todo || !assignee.value || nextStep(order.value).action !== props.todo) return;
   if (props.todo === "ship") openForm("ship");
-  else if (props.todo === "returnNode") openForm("node");
+  else if (props.todo === "returnNode") openForm("node", { correcting: false });
   else if (props.todo === "changeMeasure") dialog.value = { kind: "measure" };
   else if (props.todo === "close") focusSummary();
   else if (props.todo === "finish") reveal('[data-testid="act-finish"]');
@@ -139,6 +143,7 @@ function saved(next: OrderDetail) {
             v-else-if="kind === 'return' && hasReturn"
             @void-round="dialog = { kind: 'void', round: $event }" />
         </template>
+
         <ClientPanel @edit="dialog = { kind: 'edit' }" />
         <ExtrasPanel @link="dialog = { kind: 'link' }" @doc="dialog = { kind: 'doc', link: $event }" />
       </aside>
@@ -149,7 +154,12 @@ function saved(next: OrderDetail) {
     <VoidModal v-if="dialog?.kind === 'void'" :kind="dialog.round" @close="close" />
     <NewShipModal v-if="dialog?.kind === 'newShip'" @close="close" />
     <LinkDocModal v-if="dialog?.kind === 'link'" @close="close" />
-    <DocDetailModal v-if="dialog?.kind === 'doc'" :link="dialog.link" @close="close" />
+    <DocDetailModal
+      v-if="dialog?.kind === 'doc'"
+      :doc-type="dialog.link.docType"
+      :doc-id="dialog.link.docId"
+      :doc-code="dialog.link.docCode"
+      @close="close" />
     <OrderDrawer v-if="dialog?.kind === 'edit'" :order="order" @close="close" @saved="saved" />
   </div>
 </template>

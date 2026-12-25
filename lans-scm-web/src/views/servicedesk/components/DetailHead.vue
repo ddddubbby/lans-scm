@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /** 详情页头：两行；桌面端下滚后收成 56px 吸顶条，同一套元素 */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import ServiceIcon from "./ServiceIcon.vue";
-import SdTip from "./SdTip.vue";
 import FormError from "./FormError.vue";
 import { useOrder } from "../utils/orderContext";
 import { useAction } from "../utils/useAction";
@@ -44,10 +43,17 @@ const changeLink = computed(
     !measureBlock.value &&
     primary.value?.action !== "changeMeasure"
 );
+interface MenuItem {
+  id: string;
+  label: string;
+  icon: string;
+  reason: string;
+  testid?: string;
+}
 /* 页面别处没有入口的操作放进"更多" */
-const menuItems = computed(() => {
+const menuItems = computed<MenuItem[]>(() => {
   if (!assignee.value || !processing.value) return [];
-  const items: { id: string; label: string; icon: string; reason: string; testid?: string }[] = [];
+  const items: MenuItem[] = [];
   if (order.value.measureId && primary.value?.action !== "changeMeasure")
     items.push({
       id: "measure",
@@ -66,43 +72,56 @@ const menuItems = computed(() => {
     });
   return items;
 });
-
-const blocked = ref("");
-watch(
-  () => order.value.version,
-  () => (blocked.value = "")
-);
+/* 只剩一个可用项、没有别的入口且没有原因要展示时，直接把这一项露成外框按钮，不折叠进"更多" */
+const directItem = computed(() => {
+  const item = menuItems.value.length === 1 ? menuItems.value[0] : null;
+  return item && !item.reason && item.testid ? item : null;
+});
+/* 不能操作时说明原因，不再只靠悬停提示 */
+const readonlyNote = computed(() => {
+  const o = order.value;
+  if (assignee.value) return "";
+  if (o.status === "CLOSED") {
+    return detail.value.isAdmin ? "" : `工单已关闭，更正由 ${o.assigneeName} 或管理员追加。`;
+  }
+  return detail.value.isAdmin
+    ? `这张工单由 ${o.assigneeName} 处理。你可以转派或关联单据。`
+    : `这张工单由 ${o.assigneeName} 处理，你只能查看。`;
+});
 
 async function finish() {
   if (await run(() => act("finish", {}, "已处理完成，接着填写总结"))) emit("finished");
 }
 function runPrimary() {
-  blocked.value = "";
   const action = primary.value.action;
   if (action === "ship") openForm("ship");
-  else if (action === "returnNode") openForm("node");
+  else if (action === "returnNode") openForm("node", { correcting: false });
   else if (action === "changeMeasure") emit("measure");
   else if (action === "finish") finish();
 }
 
 const menuOpen = ref(false);
 const more = ref<HTMLElement>();
-function pick(item: { id: string; reason: string }) {
-  menuOpen.value = false;
-  blocked.value = item.reason;
-  if (item.reason) return;
+function activate(item: MenuItem) {
   if (item.id === "measure") emit("measure");
   else finish();
 }
+function pick(item: MenuItem) {
+  /* 不能点的项保持菜单打开，说明一直在按钮里 */
+  if (item.reason) return;
+  menuOpen.value = false;
+  activate(item);
+}
 function onMenuKey(e: KeyboardEvent) {
-  if (!menuOpen.value) return;
+  if (!menuOpen.value || !more.value) return;
   if (e.key === "Escape") {
     e.preventDefault();
     menuOpen.value = false;
-    more.value.querySelector("button").focus();
+    more.value.querySelector("button")?.focus();
   } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     const items = Array.from(more.value.querySelectorAll<HTMLButtonElement>(".menu button"));
+    if (!items.length) return;
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
     items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1) + (at < 0 ? 1 : 0)) % items.length]?.focus();
   }
@@ -181,10 +200,19 @@ onBeforeUnmount(() => {
             data-testid="act-assign"
             @click="emit('assign')">
             <ServiceIcon name="user-check" />
-            <span>派发</span>
+            <span>转派</span>
+          </button>
+          <button
+            v-if="directItem"
+            type="button"
+            class="btn outline"
+            :data-testid="directItem.testid"
+            @click="activate(directItem)">
+            <ServiceIcon :name="directItem.icon" />
+            <span>{{ directItem.label }}</span>
           </button>
           <div
-            v-if="menuItems.length"
+            v-else-if="menuItems.length"
             ref="more"
             class="more"
             :class="{ open: menuOpen }"
@@ -195,19 +223,20 @@ onBeforeUnmount(() => {
               <ServiceIcon name="chevron-down" :size="14" />
             </button>
             <div class="menu">
-              <template v-for="item in menuItems" :key="item.id">
-                <button
-                  type="button"
-                  :data-testid="item.testid"
-                  :aria-disabled="!!item.reason || undefined"
-                  :title="item.reason || undefined"
-                  :aria-describedby="item.reason ? `more-${item.id}-why` : undefined"
-                  @click="pick(item)">
-                  <ServiceIcon :name="item.icon" />
+              <button
+                v-for="item in menuItems"
+                :key="item.id"
+                type="button"
+                :data-testid="item.testid"
+                :aria-disabled="item.reason ? 'true' : undefined"
+                :aria-describedby="item.reason ? `more-${item.id}-why` : undefined"
+                @click="pick(item)">
+                <ServiceIcon :name="item.icon" />
+                <span class="menu-label">
                   <span>{{ item.label }}</span>
-                </button>
-                <span v-if="item.reason" :id="`more-${item.id}-why`" class="sr">{{ item.reason }}</span>
-              </template>
+                  <span v-if="item.reason" :id="`more-${item.id}-why`" class="menu-why">{{ item.reason }}</span>
+                </span>
+              </button>
             </div>
           </div>
           <button
@@ -230,10 +259,6 @@ onBeforeUnmount(() => {
         <span class="meta owner">
           责任人
           <b data-testid="order-assignee">{{ order.assigneeName }}</b>
-          <SdTip
-            v-if="open && !assignee"
-            label="责任人"
-            :text="detail.isAdmin ? '只有责任人能处理。管理员可以派发和关联单据。' : '只有责任人能处理。'" />
         </span>
         <span v-if="order.measureName" class="meta">
           对策
@@ -256,7 +281,8 @@ onBeforeUnmount(() => {
           <span v-else-if="!headPrimary" class="sr" data-testid="next-step">{{ step.label }}</span>
         </template>
       </div>
+      <p v-if="readonlyNote" class="readonly-note" data-testid="readonly-note">{{ readonlyNote }}</p>
     </div>
-    <FormError :message="blocked || error" />
+    <FormError :message="error" />
   </div>
 </template>

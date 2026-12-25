@@ -1,12 +1,19 @@
 <script setup lang="ts">
 /** 要求寄出日期：日期框加"今天/明天" */
+import { computed } from "vue";
 import FormError from "./FormError.vue";
 import { addDays, todayText } from "../utils/domain";
 
-defineProps<{ modelValue: string; error?: string; testid?: string; id: string }>();
+const props = defineProps<{ modelValue: string; error?: string; testid?: string; id: string }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const today = todayText();
 const tomorrow = addDays(today, 1);
+const WEEK = "日一二三四五六";
+const readout = computed(() => {
+  const value = props.modelValue;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+  return `${value} 周${WEEK[new Date(`${value}T00:00:00Z`).getUTCDay()]}`;
+});
 </script>
 
 <template>
@@ -35,6 +42,7 @@ const tomorrow = addDays(today, 1);
       </button>
     </div>
     <p v-if="modelValue && modelValue < today" class="field-note warn">这个日期早于今天，保存后记为超期。</p>
+    <p v-else-if="readout" class="field-note num">{{ readout }}</p>
     <FormError :id="`${id}-err`" :message="error" />
   </div>
 </template>

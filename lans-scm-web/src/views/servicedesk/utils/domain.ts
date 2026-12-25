@@ -10,6 +10,11 @@ export const TYPE_NAME: Record<ServiceType, string> = {
   REPAIR: "产品诊断维修",
   COMPLAINT: "客户投诉"
 };
+export const TYPE_HINT: Record<ServiceType, string> = {
+  KNOWLEDGE: "知识和技术服务（咨询、操作指导）",
+  REPAIR: "产品诊断维修（故障、校准、返修）",
+  COMPLAINT: "客户投诉（对产品或服务不满）"
+};
 export const NODES: ReturnNode[] = ["WAITING", "TRANSIT", "RECEIVED", "REPAIRED", "SENT"];
 export const NODE_NAME: Record<ReturnNode, string> = {
   WAITING: "待寄回",
@@ -32,8 +37,8 @@ export const NODE_ICON: Record<ReturnNode, string> = {
   SENT: "send"
 };
 export const STATS = [
-  ["statQuality", "质量"],
-  ["statTraining", "培训"],
+  ["statQuality", "质量问题"],
+  ["statTraining", "培训问题"],
   ["statCalibration", "需要校准"],
   ["statRepair", "需要维修"]
 ] as const;
@@ -55,9 +60,10 @@ const toMs = (day: string) => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +
 export const dayDiff = (a: string, b: string) => Math.round((toMs(dayOf(b)) - toMs(dayOf(a))) / 864e5);
 export const addDays = (s: string, n: number) => new Date(toMs(dayOf(s)) + n * 864e5).toISOString().slice(0, 10);
 const pad = (n: number) => String(n).padStart(2, "0");
-/** 本机当前时间，"YYYY-MM-DD HH:mm:ss" */
+/** 模块时间统一按 GMT+8 显示，"YYYY-MM-DD HH:mm:ss" */
 export function nowText(d = new Date()) {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const t = new Date(d.getTime() + 8 * 3600e3);
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}:${pad(t.getUTCSeconds())}`;
 }
 export const todayText = () => nowText().slice(0, 10);
 export const toInputTime = (s: string) => s.replace(" ", "T").slice(0, 16);
@@ -162,15 +168,21 @@ export function nextStep(o: ServiceOrder): Step {
     };
   }
   if (!o.measureId) return { action: "changeMeasure", label: "选择对策", icon: "tag", hint: "", tone: "mute" };
-  if ((o.needShip && !o.shipDueDate) || (o.needReturn && !o.returnNode))
-    return {
-      action: "changeMeasure",
-      label: "更换对策",
-      icon: "tag",
-      hint: "本轮已作废",
-      tone: "mute",
-      then: "处理完成"
-    };
+  const shipVoid = o.needShip && !o.shipDueDate;
+  const returnVoid = o.needReturn && !o.returnNode;
+  if (shipVoid || returnVoid) {
+    const first = (shipVoid && o.shipRound <= 1) || (returnVoid && o.returnRound <= 1);
+    return first
+      ? { action: "changeMeasure", label: "更换对策", icon: "tag", hint: "本轮已作废", tone: "mute", then: "处理完成" }
+      : {
+          action: "finish",
+          label: "处理完成",
+          icon: "circle-check",
+          hint: "本轮已作废",
+          tone: "mute",
+          then: "填写总结"
+        };
+  }
   return { action: "finish", label: "处理完成", icon: "circle-check", hint: "", tone: "mute", then: "填写总结" };
 }
 
@@ -205,7 +217,7 @@ export function newRoundKinds(o: ServiceOrder): LogisticsKind[] {
 }
 export function voidKinds(o: ServiceOrder): LogisticsKind[] {
   const kinds: LogisticsKind[] = [];
-  if (o.shipDueDate) kinds.push("SHIP");
+  if (o.needShip || !o.shippedTime) kinds.push("SHIP");
   if (returnPending(o)) kinds.push("RETURN");
   return kinds;
 }
