@@ -24,7 +24,7 @@ export default ({ mode }: ConfigEnv): UserConfigExport => {
       proxy: {
         // 第一个代理后端地址
         "/api": {
-          target: "http://127.0.0.1:3000",
+          target: process.env.VITE_API_TARGET || "http://127.0.0.1:3000",
           changeOrigin: true,
           rewrite: path => path.replace(/^\/api/, "")
         }
