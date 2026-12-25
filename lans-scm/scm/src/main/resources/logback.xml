@@ -46,6 +46,9 @@
         <appender-ref ref="STOUT"/>
     </logger>
 
+    <!-- 处理记录带图片,DEBUG 会把整段 base64 打进日志 -->
+    <logger name="com.lans.scm.mapper.ServiceRecordMapper" level="INFO"/>
+
     <!-- 我们自己开发的程序为DEBUG -->
     <logger name="com.lans.scm" level="DEBUG" additivity="false">
         <appender-ref ref="STOUT"/>
