@@ -34,3 +34,6 @@ Each feature file has an H1 title, a short user-visible summary paragraph, and e
 - [Login and role-filtered routes](./login-and-routes.md) covers account login, JWT issuance, route tree retrieval, and unauthenticated rejection.
 - [Customer archive list](./customer-list.md) covers viewing tenant-scoped customer records in the browser and verifying cross-tenant isolation.
 - [Sales outbound, return, and exchange query](./sales-outbound-api.md) covers baseline sales document fixtures and real API reads used by downstream service document linking.
+- [Service order workflow](./service-order-workflow.md) covers full ticket lifecycle, shipping and return-to-factory rounds, images, document linking, concurrency, and multi-tenant/permission isolation.
+- [Service settings](./service-settings.md) covers measures, 3-level tag hierarchy, cascading disable, and lazy defaults.
+- [Service monthly report](./service-report.md) covers live 7-metric calculation, cross-month repair duration, paid-parts filtering, and drill-down navigation.
