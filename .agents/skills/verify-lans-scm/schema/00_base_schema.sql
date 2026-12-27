@@ -1,4 +1,4 @@
--- Minimal isolated base schema derived from qoder-feat-1 (451cced) Java entities.
+-- Minimal isolated base schema derived from qoder-feat-1 (e5f72f9) Java entities.
 -- Covers auth, RBAC, menus, customers, goods, serials, and sales outbound/return/exchange docs.
 
 CREATE TABLE IF NOT EXISTS enterprise (
@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS enterprise (
   password VARCHAR(255) DEFAULT NULL,
   uid INT DEFAULT NULL,
   deptId INT DEFAULT NULL,
+  enterpriseType INT DEFAULT 1,
   ps VARCHAR(255) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
