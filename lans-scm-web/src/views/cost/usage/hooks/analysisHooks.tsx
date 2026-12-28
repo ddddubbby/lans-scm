@@ -57,6 +57,31 @@ export function useUsageAnalysisHook() {
     }
   };
 
+  //领用详情弹窗
+  const pickDialogVisible = ref(false);
+  const pickDialogLoading = ref(false);
+  const currentPickGoods = ref<any>(null);
+  const pickList = ref<any[]>([]);
+
+  const openPickDialog = async (row: any) => {
+    currentPickGoods.value = row;
+    pickList.value = [];
+    pickDialogVisible.value = true;
+    pickDialogLoading.value = true;
+    try {
+      const res: any = await http_get("/orderUsage/goodsPickDetail", {
+        goodsId: row.goodsId,
+        startDate: lastSearchDate.value?.[0] ?? "",
+        endDate: lastSearchDate.value?.[1] ?? ""
+      });
+      pickList.value = res?.data ?? [];
+    } catch {
+      pickList.value = [];
+    } finally {
+      pickDialogLoading.value = false;
+    }
+  };
+
   const columns: TableColumnList = [
     {
       type: "index",
@@ -101,31 +126,49 @@ export function useUsageAnalysisHook() {
 
       formatter: row => formatNumber(row.purchaseCount)
     },
+    // {
+    //   label: "领用量",
+    //   prop: "pickCount",
+    //   width: 120,
+    //   sortable: true,
+    //   align: "center",
+    //   formatter: row => formatNumber(row.pickCount)
+    // },
+    // {
+    //   label: "退料量",
+    //   prop: "returnCount",
+    //   width: 120,
+    //   sortable: true,
+    //
+    //   align: "center",
+    //   formatter: row => formatNumber(row.returnCount)
+    // },
+    // {
+    //   label: "实际消耗量",
+    //   prop: "actualCount",
+    //   width: 120,
+    //   sortable: true,
+    //
+    //   align: "center",
+    //   formatter: row => formatNumber(row.actualCount)
+    // },
     {
       label: "领用量",
-      prop: "pickCount",
-      width: 120,
-      sortable: true,
-      align: "center",
-      formatter: row => formatNumber(row.pickCount)
-    },
-    {
-      label: "退料量",
-      prop: "returnCount",
-      width: 120,
-      sortable: true,
-
-      align: "center",
-      formatter: row => formatNumber(row.returnCount)
-    },
-    {
-      label: "实际消耗量",
       prop: "actualCount",
       width: 120,
       sortable: true,
-
       align: "center",
-      formatter: row => formatNumber(row.actualCount)
+      cellRenderer: ({ row }) => {
+        const clickable = Number(row.daycare) !== 1 && Number(row.actualCount) > 0;
+        if (!clickable) {
+          return <span>{formatNumber(row.actualCount)}</span>;
+        }
+        return (
+          <el-button link type="primary" size="small" onClick={() => openPickDialog(row)}>
+            {formatNumber(row.actualCount)}
+          </el-button>
+        );
+      }
     },
     {
       label: "偏差量",
@@ -196,7 +239,12 @@ export function useUsageAnalysisHook() {
     dishDialogLoading,
     currentGoods,
     dishList,
-    openDishDialog
+    openDishDialog,
+    pickDialogVisible,
+    pickDialogLoading,
+    currentPickGoods,
+    pickList,
+    openPickDialog
   };
 }
 

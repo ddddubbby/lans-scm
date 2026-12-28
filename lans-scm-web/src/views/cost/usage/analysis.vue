@@ -20,7 +20,11 @@ const {
   dishDialogVisible,
   dishDialogLoading,
   currentGoods,
-  dishList
+  dishList,
+  pickDialogVisible,
+  pickDialogLoading,
+  currentPickGoods,
+  pickList
 } = useUsageAnalysisHook();
 
 const {
@@ -55,6 +59,14 @@ const formatFlowCount = (row: any) => {
   return { text, color: "inherit" };
 };
 
+//领用详情数量:领用显示 +,退料显示 -
+const formatPickCount = (row: any) => {
+  const rawCount = Number(row.count ?? 0);
+  const text = Number.isNaN(rawCount) ? "0.00" : Math.abs(rawCount).toFixed(2);
+  if (row.type === 2) return { text: `-${text}`, color: "#f56c6c" };
+  return { text: `+${text}`, color: "#67c23a" };
+};
+
 //菜品详情表格底部合计
 const getDishSummary = ({ columns: tableColumns, data }: any) => {
   return tableColumns.map((column: any, index: number) => {
@@ -72,7 +84,7 @@ const getDishSummary = ({ columns: tableColumns, data }: any) => {
 <template>
   <div>
     <el-tabs v-model="activeTab" class="usage-analysis-tabs">
-      <el-tab-pane label="未盘点前分析" name="unchecked">
+      <el-tab-pane label="后厨耗用变动表" name="unchecked">
         <PureTableBar title="" :columns="columns" @refresh="onSearch">
           <template #buttons>
             <div class="flex items-center">
@@ -116,7 +128,7 @@ const getDishSummary = ({ columns: tableColumns, data }: any) => {
           </template>
         </PureTableBar>
       </el-tab-pane>
-      <el-tab-pane label="盘点后分析" name="checked">
+      <el-tab-pane label="后厨成本分析表" name="checked">
         <PureTableBar title="" :columns="checked_columns" @refresh="checked_onSearch">
           <template #buttons>
             <div class="flex items-center">
@@ -191,6 +203,36 @@ const getDishSummary = ({ columns: tableColumns, data }: any) => {
           <el-table-column prop="theoryCount" label="理论消耗数" width="120" align="center">
             <template #default="{ row }">{{ formatNumber(row.theoryCount) }}</template>
           </el-table-column>
+        </el-table>
+      </div>
+    </el-dialog>
+
+    <el-dialog
+      v-model="pickDialogVisible"
+      :title="`领用详情 - ${currentPickGoods?.goodsName ?? ''}`"
+      width="720px"
+      draggable
+      :close-on-click-modal="false">
+      <div v-loading="pickDialogLoading">
+        <el-descriptions :column="3" border size="small" class="mb-3">
+          <el-descriptions-item label="当前货品">{{ currentPickGoods?.goodsName ?? "-" }}</el-descriptions-item>
+          <el-descriptions-item label="领用量">{{ formatNumber(currentPickGoods?.pickCount) }}</el-descriptions-item>
+          <el-descriptions-item label="退料量">{{ formatNumber(currentPickGoods?.returnCount) }}</el-descriptions-item>
+        </el-descriptions>
+        <el-table :data="pickList" border size="small" max-height="420">
+          <el-table-column type="index" label="序号" width="60" align="center" />
+          <el-table-column label="类型" width="80" align="center">
+            <template #default="{ row }">{{ row.type === 2 ? "退料" : "领料" }}</template>
+          </el-table-column>
+          <el-table-column prop="createTime" label="时间" width="170" align="center" />
+          <el-table-column label="数量" width="120" align="center">
+            <template #default="{ row }">
+              <span :style="{ color: formatPickCount(row).color, fontWeight: 600 }">
+                {{ formatPickCount(row).text }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="remark" label="备注" min-width="220" show-overflow-tooltip />
         </el-table>
       </div>
     </el-dialog>
