@@ -1,0 +1,65 @@
+/* 嵌进 ERP(PureAdmin + reset.scss + 无 preflight 的 Tailwind)需要的补充。只作用于服务管理。 */
+.sd-root{min-height:calc(100dvh - 48px);background:var(--bg);overflow-x:clip}
+.sd-root.main-content{margin:0}
+/* PureAdmin 给每个页面包了 overflow:hidden 的滚动视图,会让吸顶页头失效 */
+.app-main .el-scrollbar__view:has(.sd-root){overflow:clip!important}
+@media screen and (min-width:1200px){
+  .app-main .el-scrollbar__wrap:has(.sd-root.sd-detail){scroll-padding-top:64px}
+}
+@media (max-width:767px){
+  .app-main .el-scrollbar__wrap:has(.sd-root.sd-detail){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+}
+
+/* reset.scss 的全局元素样式 */
+.sd-scope label{margin:0;font-weight:var(--fw)}
+.sd-scope button{cursor:pointer}
+.sd-scope button[aria-disabled="true"]{cursor:not-allowed}
+.sd-scope img{max-width:100%}
+.sd-scope svg{vertical-align:middle}
+
+/* Tailwind 扫到类名 outline 会生成全局 .outline{outline-style:solid} */
+.sd-scope .btn.outline:not(:focus-visible){outline:none}
+
+/* 页签用按钮实现,去掉浏览器默认底色 */
+.sd-scope button.tab{padding:0;background:none;font-family:inherit;cursor:pointer}
+
+.sd-scope .field>label,.sd-scope .field>legend,.sd-scope .label-row>label{font-weight:var(--fw-m)}
+.sd-scope .sd-page-error{min-height:320px}
+.sd-scope .list-more{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;color:var(--ink-3);font-size:var(--fs-12)}
+.sd-scope .pager{display:flex;align-items:center;gap:var(--s3);margin-left:auto}
+.sd-scope .is-busy{opacity:.6;transition:opacity var(--d-panel)}
+.sd-scope table.orders th,.sd-scope table.orders td{border-left:0;border-right:0;border-top:0}
+.sd-scope .rec-images{margin-top:var(--s2)}
+.sd-scope .thumb.loading{cursor:default}
+
+/* 设置页行内编辑占整行 */
+.sd-scope .srow .s-edit{grid-column:1/-1}
+.sd-scope .trow.editing{grid-template-columns:minmax(0,1fr)}
+.sd-scope .trow.editing .s-ops{display:none}
+
+/* 中文日期时间选择：Element Plus 令牌对齐 v3，弹层挂到 body 时带 sd-scope */
+.sd-scope .sd-datetime.el-date-editor{width:100%;height:var(--ctl-h);--el-color-primary:var(--primary);--el-color-primary-light-9:var(--primary-weak);--el-bg-color:var(--surface);--el-fill-color-blank:var(--surface);--el-text-color-regular:var(--ink);--el-text-color-placeholder:var(--ink-3);--el-border-color:var(--line-strong);--el-border-radius-base:var(--r-m)}
+.sd-scope .sd-datetime.el-date-editor.el-input__wrapper{padding:0 var(--s3);border-radius:var(--r-m);background:var(--surface);box-shadow:0 0 0 1px var(--line-strong) inset}
+.sd-scope .sd-datetime.el-date-editor.el-input__wrapper:hover{background:var(--surface-rail);box-shadow:0 0 0 1px var(--line-strong) inset}
+.sd-scope .sd-datetime.el-date-editor.el-input__wrapper.is-focus,.sd-scope .sd-datetime.el-date-editor.is-active{box-shadow:0 0 0 1px var(--primary) inset;background:var(--surface)}
+.sd-scope .sd-datetime .el-input__inner,.sd-scope .el-date-editor .el-input__inner{height:100%;line-height:calc(var(--ctl-h) - 2px);padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font-family:var(--font-num);font-size:var(--fs-13);font-variant-numeric:tabular-nums lining-nums;cursor:pointer}
+.sd-scope .sd-datetime .el-input__prefix-inner .el-icon,.sd-scope .sd-datetime .el-input__suffix-inner .el-icon{color:var(--ink-3)}
+.sd-scope .sd-datetime .el-input__prefix-inner .el-icon svg,.sd-scope .sd-datetime .el-input__suffix-inner .el-icon svg{vertical-align:middle}
+.sd-date-pop{--el-color-primary:var(--primary);--el-color-primary-light-3:var(--primary-hover);--el-color-primary-light-5:#5F86A6;--el-color-primary-light-7:#A9C0D3;--el-color-primary-light-8:#C9DBE9;--el-color-primary-light-9:var(--primary-weak);--el-color-primary-dark-2:var(--primary-press);--el-bg-color:var(--surface);--el-bg-color-overlay:var(--surface);--el-fill-color-blank:var(--surface);--el-fill-color-light:var(--surface-rail);--el-fill-color:var(--sunken);--el-text-color-primary:var(--ink);--el-text-color-regular:var(--ink-2);--el-text-color-secondary:var(--ink-3);--el-text-color-placeholder:var(--ink-3);--el-text-color-disabled:var(--ink-3);--el-border-color-lighter:var(--line);--el-border-color-light:var(--line);--el-border-color:var(--line-strong);--el-border-color-hover:var(--line-strong);--el-datepicker-border-color:var(--line);--el-datepicker-inner-border-color:var(--line);--el-datepicker-inrange-bg-color:var(--primary-weak);--el-datepicker-inrange-hover-bg-color:var(--primary-weak-hover);--el-datepicker-hover-bg-color:var(--hover);--el-datepicker-active-color:var(--primary);--el-datepicker-text-color:var(--ink-2);--el-datepicker-off-text-color:var(--ink-3);--el-datepicker-header-text-color:var(--ink-2);--el-datepicker-icon-color:var(--ink-2)}
+.sd-date-pop.el-picker__popper{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);box-shadow:var(--e-pop)}
+.sd-date-pop .el-popper__arrow::before{background:var(--surface);border-color:var(--line)}
+.sd-date-pop .el-picker-panel{background:var(--surface);color:var(--ink);border-radius:var(--r-l)}
+.sd-date-pop .el-picker-panel__icon-btn,.sd-date-pop .el-date-picker__header-label{color:var(--ink-2)}
+.sd-date-pop .el-date-table td.today .el-date-table-cell__text{color:var(--primary)}
+.sd-date-pop .el-date-table td.current:not(.disabled) .el-date-table-cell__text{background:var(--primary);color:var(--surface)}
+.sd-date-pop .el-date-table td.disabled .el-date-table-cell{background:var(--sunken)}
+.sd-date-pop .el-date-table td.disabled .el-date-table-cell__text{color:var(--ink-3);opacity:.45}
+.sd-date-pop .el-month-table td .cell{color:var(--ink-2);border-radius:var(--r-m)}
+.sd-date-pop .el-month-table td .cell:hover{color:var(--primary)}
+.sd-date-pop .el-month-table td.today .cell{color:var(--primary)}
+.sd-date-pop .el-month-table td.current:not(.disabled) .cell{color:var(--primary);font-weight:var(--fw-m)}
+.sd-date-pop .el-month-table td.disabled .cell{background:var(--sunken);color:var(--ink-3);opacity:.45}
+@media (max-width:767px){
+  .sd-scope .sd-datetime .el-input__inner{font-size:16px}
+  .sd-scope .month-pick .sd-datetime.el-date-editor{width:132px}
+}

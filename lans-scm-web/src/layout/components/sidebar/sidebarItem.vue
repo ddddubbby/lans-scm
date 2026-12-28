@@ -4,6 +4,7 @@ import { getConfig } from "@/config";
 import LinkItem from "./linkItem.vue";
 import { menuType } from "../../types";
 import extraIcon from "./extraIcon.vue";
+import ServiceTodoBadge from "@/views/servicedesk/components/TodoBadge.vue";
 import { ReText } from "@/components/ReText";
 import { useNav } from "@/layout/hooks/useNav";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
@@ -112,14 +113,18 @@ const menuitemclick = e => {
     <!--    @click="menuitemclick"-->
     <el-menu-item
       :index="resolvePath(onlyOneChild.path)"
-      :class="{ 'submenu-title-noDropdown': !isNest }"
+      :class="{
+        'submenu-title-noDropdown': !isNest,
+        'service-leaf': ['ServiceOrder', 'ServiceReport', 'ServiceSetting'].includes(onlyOneChild.name)
+      }"
       :style="getNoDropdownStyle"
-      @click="menuitemclick"
-      v-bind="attrs">
+      v-bind="attrs"
+      @click="menuitemclick">
       <!--      lsg-下面class,可以设置menuitem中图标的颜色-->
       <div v-if="toRaw(props.item.meta.icon)" class="sub-menu-icon" :style="getSubMenuIconStyle">
         <component
           :is="useRenderIcon(toRaw(onlyOneChild.meta.icon) || (props.item.meta && toRaw(props.item.meta.icon)))" />
+        <ServiceTodoBadge v-if="onlyOneChild.name === 'ServiceOrder'" />
       </div>
       <!--      <el-text-->
       <!--        v-if="-->
@@ -197,4 +202,12 @@ const menuitemclick = e => {
       class="nest-menu" />
   </el-sub-menu>
 </template>
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.sub-menu-icon {
+  position: relative;
+}
+
+.el-menu-item.service-leaf {
+  position: relative;
+}
+</style>
