@@ -7,7 +7,7 @@ import type { ListSort, ServiceType } from "@/api/servicedesk";
 import { useUserStoreHook } from "@/store/modules/user";
 
 export type ViewId = "mine" | "all" | "overdue" | "transit" | "closed";
-export type ListStatus = "PROCESSING" | "SUMMARIZING" | "";
+export type ListStatus = "PROCESSING" | "SUMMARIZING" | "VOIDED" | "";
 
 export interface ListState {
   view: ViewId;

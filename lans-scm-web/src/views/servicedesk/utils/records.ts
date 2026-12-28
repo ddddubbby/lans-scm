@@ -28,7 +28,28 @@ function parseChanges(line: string, labels: string[]): Change[] | null {
   return list.length && list.every(Boolean) ? list : null;
 }
 const INFO_LABELS = ["客户", "客户档案", "联系人", "电话", "联系电话", "机器号", "货品", "服务类型", "问题"];
-const CORRECT_LABELS = ["问题标签", "质量问题", "培训问题", "需要校准", "需要维修"];
+const CORRECT_LABELS = [
+  "问题标签",
+  "质量问题",
+  "培训问题",
+  "需要校准",
+  "需要维修",
+  "故障原因",
+  "总结",
+  "保修",
+  "费用",
+  "费用说明"
+];
+
+/** 追加更正的改动是最后一行的 JSON:改前改后的值可能有换行和分号 */
+function parseCorrection(line: string): Change[] | null {
+  try {
+    const list: Change[] = JSON.parse(line);
+    return Array.isArray(list) && list.length && list.every(c => CORRECT_LABELS.includes(c?.field)) ? list : null;
+  } catch {
+    return null;
+  }
+}
 
 const splitFirstLine = (text: string) => {
   const at = text.indexOf("\n");
@@ -98,7 +119,7 @@ export function describeRecord(r: ServiceRecord, order: ServiceOrder, records: S
       break;
     case "CORRECT": {
       const at = content.lastIndexOf("\n");
-      const list = at >= 0 ? parseChanges(content.slice(at + 1), CORRECT_LABELS) : null;
+      const list = at >= 0 ? parseCorrection(content.slice(at + 1)) : null;
       if (list) Object.assign(view, { text: content.slice(0, at), changes: { verb: "更正", list } });
       break;
     }
