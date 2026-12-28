@@ -41,14 +41,30 @@ const CORRECT_LABELS = [
   "费用说明"
 ];
 
-/** 追加更正的改动是最后一行的 JSON:改前改后的值可能有换行和分号 */
+/** 追加更正的改动是最后一行的 JSON(改前改后的值可能有换行和分号)；兼容旧版文本格式 */
 function parseCorrection(line: string): Change[] | null {
-  try {
-    const list: Change[] = JSON.parse(line);
-    return Array.isArray(list) && list.length && list.every(c => CORRECT_LABELS.includes(c?.field)) ? list : null;
-  } catch {
-    return null;
+  if (line.startsWith("[")) {
+    try {
+      const list: unknown = JSON.parse(line);
+      if (
+        Array.isArray(list) &&
+        list.length > 0 &&
+        list.every(
+          (c): c is Change =>
+            !!c &&
+            typeof c === "object" &&
+            CORRECT_LABELS.includes((c as Change).field) &&
+            typeof (c as Change).before === "string" &&
+            typeof (c as Change).after === "string"
+        )
+      ) {
+        return list;
+      }
+    } catch {
+      /* 非合法 JSON，回退按旧版文本格式解析 */
+    }
   }
+  return parseChanges(line, CORRECT_LABELS);
 }
 
 const splitFirstLine = (text: string) => {

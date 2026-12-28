@@ -165,7 +165,7 @@ function selectView(id: ViewId) {
   moreOpen.value = false;
   if (listState.view === id) return;
   Object.assign(listState, { view: id, page: 1 });
-  if (id === "closed") listState.status = "";
+  if (id === "closed" || (id !== "all" && listState.status === "VOIDED")) listState.status = "";
   load();
 }
 function clearFilters() {
@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
           <option value="">全部状态</option>
           <option value="PROCESSING">处理中</option>
           <option value="SUMMARIZING">待总结</option>
-          <option value="VOIDED">已作废</option>
+          <option v-if="listState.view === 'all'" value="VOIDED">已作废</option>
         </select>
         <button
           type="button"
