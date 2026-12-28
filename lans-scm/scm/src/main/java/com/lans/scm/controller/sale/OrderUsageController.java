@@ -13,6 +13,7 @@ import com.lans.scm.json.OrderUsageImportResp;
 import com.lans.scm.json.UsageAnalysisRow;
 import com.lans.scm.json.UsageCheckedAnalysisRow;
 import com.lans.scm.json.UsageDishDetailRow;
+import com.lans.scm.json.UsagePickDetailRow;
 import com.lans.scm.service.*;
 import com.lans.scm.util.LansTools;
 import com.lans.scm.util.PinyinHelperUtils;
@@ -58,6 +59,10 @@ public class OrderUsageController {
     OrderItemService orderItemService;
     @Autowired
     OrderItemPickService orderItemPickService;
+    @Autowired
+    OrderItemPickReturnService orderItemPickReturnService;
+    @Autowired
+    OrdersPickService ordersPickService;
     @Autowired
     InventoryFlowService inventoryFlowService;
 
@@ -730,6 +735,96 @@ public class OrderUsageController {
         }
         flowWrapper.orderByAsc(InventoryFlow::getCreateTime).orderByAsc(InventoryFlow::getId);
         return Result.success(inventoryFlowService.list(flowWrapper));
+    }
+
+    /**
+     * 耗用分析---领用详情(某货品的领用/退料记录)
+     * 领用:order_item_pick 区间内 updateTime,时间取 updateTime,数量取 actualCount,备注取领料单 orders_pick.ps
+     * 退料:order_item_pick_return 按命中的领用详单id关联,时间取 createTime,数量取 count,备注取 ps
+     * 合并后按时间倒序,时间相同领用在前
+     */
+    @GetMapping("/goodsPickDetail")
+    public Result goodsPickDetail(Integer goodsId, LocalDate startDate, LocalDate endDate) {
+        if (goodsId == null) {
+            return Result.error("goodsId不能为空");
+        }
+        User user = LansTools.getUser();
+        int enterpriseId = LansTools.getEnterPriseId();
+        Integer mdId = user == null ? null : user.getMdId();
+
+        //1.领用记录---order_item_pick 区间内 updateTime
+        LambdaQueryWrapper<OrderItemPick> pickWrapper = new LambdaQueryWrapper<OrderItemPick>()
+                .eq(OrderItemPick::getEnterpriseId, enterpriseId)
+                .eq(OrderItemPick::getGoodsId, goodsId);
+        if (mdId != null) {
+            pickWrapper.eq(OrderItemPick::getMdId, mdId);
+        }
+        if (startDate != null && endDate != null) {
+            pickWrapper.between(OrderItemPick::getUpdateTime,
+                    java.sql.Timestamp.valueOf(startDate.atStartOfDay()),
+                    java.sql.Timestamp.valueOf(endDate.atTime(23, 59, 59)));
+        }
+        List<OrderItemPick> list_pick = orderItemPickService.list(pickWrapper);
+
+        //2.领料单备注---批量取 orders_pick.ps
+        Map<Long, String> map_order_ps = new HashMap<>();
+        List<Long> list_orderIds = list_pick.stream()
+                .map(OrderItemPick::getOrderId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (!list_orderIds.isEmpty()) {
+            List<OrdersPick> list_orders = ordersPickService.listByIds(list_orderIds);
+            if (list_orders != null) {
+                for (OrdersPick order : list_orders) {
+                    map_order_ps.put(order.getId(), order.getPs());
+                }
+            }
+        }
+
+        //3.生成领用行
+        List<UsagePickDetailRow> list_result = new ArrayList<>();
+        List<Long> list_pickIds = new ArrayList<>();
+        for (OrderItemPick pickItem : list_pick) {
+            BigDecimal actual = parseDecimal(pickItem.getActualCount());
+            if (actual == null || actual.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+            list_pickIds.add(pickItem.getId());
+            UsagePickDetailRow row = new UsagePickDetailRow();
+            row.setType(1);
+            row.setCreateTime(pickItem.getUpdateTime());
+            row.setCount(actual);
+            row.setRemark(map_order_ps.get(pickItem.getOrderId()));
+            list_result.add(row);
+        }
+
+        //4.退料记录---按命中的领用详单id关联
+        if (!list_pickIds.isEmpty()) {
+            List<OrderItemPickReturn> list_return = orderItemPickReturnService.lambdaQuery()
+                    .eq(OrderItemPickReturn::getEnterpriseId, enterpriseId)
+                    .eq(OrderItemPickReturn::getGoodsId, goodsId)
+                    .in(OrderItemPickReturn::getOrderItemId, list_pickIds)
+                    .list();
+            for (OrderItemPickReturn returnItem : list_return) {
+                BigDecimal amount = parseDecimal(returnItem.getCount());
+                if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    continue;
+                }
+                UsagePickDetailRow row = new UsagePickDetailRow();
+                row.setType(2);
+                row.setCreateTime(returnItem.getCreateTime());
+                row.setCount(amount);
+                row.setRemark(returnItem.getPs());
+                list_result.add(row);
+            }
+        }
+
+        //5.按时间倒序,时间相同领用在前
+        list_result.sort(Comparator
+                .comparing(UsagePickDetailRow::getCreateTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(UsagePickDetailRow::getType, Comparator.nullsLast(Comparator.naturalOrder())));
+        return Result.success(list_result);
     }
 
     /**
